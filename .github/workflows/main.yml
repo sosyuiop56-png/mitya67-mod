@@ -89,10 +89,92 @@ jobs:
           "key.mitya67.triggerbot": "TriggerBot",
           "gui.mitya67.title": "mitya67"
         }
+      CARGO_TOML: |
+        [package]
+        name = "mitya67_opt"
+        version = "0.1.0"
+        edition = "2021"
+
+        [lib]
+        crate-type = ["cdylib"]
+
+        [dependencies]
+        jni = "0.21"
+      RUST_LIB: |
+        use jni::objects::{JClass, JNIEnv};
+        use jni::sys::{jboolean, jdouble, JNI_FALSE, JNI_TRUE};
+
+        #[no_mangle]
+        pub extern "system" fn Java_dev_mitya67_client_Mitya67Client_nativeInit(
+            _env: JNIEnv<'_>,
+            _class: JClass<'_>,
+        ) {
+            std::hint::black_box(0);
+        }
+
+        #[no_mangle]
+        pub extern "system" fn Java_dev_mitya67_client_Mitya67Client_nativeAimStep(
+            _env: JNIEnv<'_>,
+            _class: JClass<'_>,
+            current: jdouble,
+            target: jdouble,
+            strength: jdouble,
+        ) -> jdouble {
+            current + (target - current) * strength
+        }
+
+        #[no_mangle]
+        pub extern "system" fn Java_dev_mitya67_client_Mitya67Client_nativeSmoothYaw(
+            _env: JNIEnv<'_>,
+            _class: JClass<'_>,
+            current: jdouble,
+            target: jdouble,
+            strength: jdouble,
+        ) -> jdouble {
+            let mut diff = (target - current) % 360.0;
+            if diff > 180.0 {
+                diff -= 360.0;
+            }
+            if diff < -180.0 {
+                diff += 360.0;
+            }
+            current + diff * strength
+        }
+
+        #[no_mangle]
+        pub extern "system" fn Java_dev_mitya67_client_Mitya67Client_nativeCheckRange(
+            _env: JNIEnv<'_>,
+            _class: JClass<'_>,
+            dx: jdouble,
+            dy: jdouble,
+            dz: jdouble,
+            range: jdouble,
+        ) -> jboolean {
+            let d2 = dx * dx + dy * dy + dz * dz;
+            if d2 <= range * range {
+                JNI_TRUE
+            } else {
+                JNI_FALSE
+            }
+        }
+      MODULE_JAVA: |
+        package dev.mitya67.client;
+
+        import net.minecraft.client.MinecraftClient;
+
+        public abstract class Module {
+            public final String name;
+            public boolean enabled = true;
+
+            protected Module(String name) { this.name = name; }
+
+            public void toggle() { enabled = !enabled; }
+            public void onTick(MinecraftClient mc) {}
+        }
       VELOCITY_JAVA: |
         package dev.mitya67.client;
 
-        final class Velocity extends Module {
+        public final class Velocity extends Module {
             public static final double HORIZONTAL = 0.0;
             public static final double VERTICAL = 0.0;
             public static Velocity INSTANCE;
@@ -134,9 +216,11 @@ jobs:
         import org.lwjgl.glfw.GLFW;
 
         import java.io.IOException;
+        import java.io.InputStream;
         import java.lang.reflect.Field;
         import java.nio.file.Files;
         import java.nio.file.Path;
+        import java.nio.file.StandardCopyOption;
         import java.util.ArrayList;
         import java.util.List;
         import java.util.Map;
@@ -155,6 +239,53 @@ jobs:
             public static final KeyBinding TRIGGER_KEY = new KeyBinding(
                     "key.mitya67.triggerbot",
                     InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_LEFT_SHIFT, "category.mitya67");
+
+            public static native void nativeInit();
+            public static native double nativeAimStep(double current, double target, double strength);
+            public static native double nativeSmoothYaw(double current, double target, double strength);
+            public static native boolean nativeCheckRange(double dx, double dy, double dz, double range);
+
+            private static boolean nativeLoaded = false;
+
+            static {
+                try {
+                    String os = System.getProperty("os.name").toLowerCase();
+                    String res;
+                    if (os.contains("win")) res = "/native/mitya67_opt.dll";
+                    else if (os.contains("mac")) res = "/native/libmitya67_opt.dylib";
+                    else res = "/native/libmitya67_opt.so";
+
+                    InputStream in = Mitya67Client.class.getResourceAsStream(res);
+                    if (in != null) {
+                        String ext = res.substring(res.lastIndexOf('.'));
+                        Path tmp = Files.createTempFile("mitya67_opt_", ext);
+                        Files.copy(in, tmp, StandardCopyOption.REPLACE_EXISTING);
+                        in.close();
+                        tmp.toFile().deleteOnExit();
+                        System.load(tmp.toAbsolutePath().toString());
+                        nativeLoaded = true;
+                        nativeInit();
+                    }
+                } catch (Throwable ignored) {}
+            }
+
+            public static double aimStep(double cur, double target, double strength) {
+                return nativeLoaded ? nativeAimStep(cur, target, strength)
+                        : MathHelper.lerp((float) strength, (float) cur, (float) target);
+            }
+
+            public static double smoothYaw(double cur, double target, double strength) {
+                if (nativeLoaded) return nativeSmoothYaw(cur, target, strength);
+                double diff = (target - cur) % 360.0;
+                if (diff > 180.0) diff -= 360.0;
+                if (diff < -180.0) diff += 360.0;
+                return cur + diff * strength;
+            }
+
+            public static boolean checkRange(double dx, double dy, double dz, double range) {
+                if (nativeLoaded) return nativeCheckRange(dx, dy, dz, range);
+                return dx * dx + dy * dy + dz * dz <= range * range;
+            }
 
             @Override
             public void onInitializeClient() {
@@ -217,16 +348,6 @@ jobs:
             public boolean shouldPause() {
                 return false;
             }
-        }
-
-        abstract class Module {
-            public final String name;
-            public boolean enabled;
-
-            protected Module(String name) { this.name = name; }
-
-            public void toggle() { enabled = !enabled; }
-            public void onTick(MinecraftClient mc) {}
         }
 
         interface RenderableModule {
@@ -417,8 +538,13 @@ jobs:
                 double best = 4.0 * 4.0;
                 for (Entity e : mc.world.getEntities()) {
                     if (e == mc.player || !(e instanceof LivingEntity le) || !le.isAlive()) continue;
-                    double d = mc.player.squaredDistanceTo(e);
-                    if (d <= best && mc.player.canSee(e)) { best = d; target = e; }
+                    Vec3d p = mc.player.getPos();
+                    Vec3d tp = e.getPos();
+                    if (Mitya67Client.checkRange(tp.x - p.x, tp.y - p.y, tp.z - p.z, 4.0)
+                            && mc.player.canSee(e)) {
+                        double d = mc.player.squaredDistanceTo(e);
+                        if (d <= best) { best = d; target = e; }
+                    }
                 }
                 if (target != null) {
                     mc.interactionManager.attackEntity(mc.player, target);
@@ -451,12 +577,12 @@ jobs:
                 double dz = targetPos.z - eye.z;
                 double dist = Math.sqrt(dx * dx + dz * dz);
 
-                float yaw = (float) (Math.toDegrees(Math.atan2(-dx, dz)));
-                float pitch = (float) (-Math.toDegrees(Math.atan2(dy, dist)));
+                double yaw = Math.toDegrees(Math.atan2(-dx, dz));
+                double pitch = -Math.toDegrees(Math.atan2(dy, dist));
 
-                float strength = 0.15f;
-                mc.player.setYaw(MathHelper.lerp(strength, mc.player.getYaw(), yaw));
-                mc.player.setPitch(MathHelper.lerp(strength, mc.player.getPitch(), pitch));
+                double strength = 0.15;
+                mc.player.setYaw((float) Mitya67Client.smoothYaw(mc.player.getYaw(), yaw, strength));
+                mc.player.setPitch((float) Mitya67Client.aimStep(mc.player.getPitch(), pitch, strength));
             }
         }
 
@@ -577,6 +703,14 @@ jobs:
           distribution: temurin
           java-version: 21
 
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-gnu
+
+      - name: Install mingw linker
+        run: sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-x86-64
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
@@ -584,16 +718,28 @@ jobs:
 
       - name: Create project files
         run: |
-          mkdir -p src/main/java/dev/mitya67/client src/main/java/dev/mitya67/mixin src/main/resources/assets/mitya67/lang
+          mkdir -p src/main/java/dev/mitya67/client src/main/java/dev/mitya67/mixin src/main/resources/assets/mitya67/lang rust-opt/src
           python3 -c 'import os, pathlib; pathlib.Path("settings.gradle").write_text(os.environ["SETTINGS_GRADLE"])'
           python3 -c 'import os, pathlib; pathlib.Path("build.gradle").write_text(os.environ["BUILD_GRADLE"])'
           python3 -c 'import os, pathlib; pathlib.Path("gradle.properties").write_text(os.environ["GRADLE_PROPERTIES"])'
           python3 -c 'import os, pathlib; pathlib.Path("src/main/resources/fabric.mod.json").write_text(os.environ["FABRIC_MOD_JSON"])'
           python3 -c 'import os, pathlib; pathlib.Path("src/main/resources/mitya67.mixins.json").write_text(os.environ["MIXINS_JSON"])'
           python3 -c 'import os, pathlib; pathlib.Path("src/main/resources/assets/mitya67/lang/en_us.json").write_text(os.environ["EN_US_JSON"])'
+          python3 -c 'import os, pathlib; pathlib.Path("rust-opt/Cargo.toml").write_text(os.environ["CARGO_TOML"])'
+          python3 -c 'import os, pathlib; pathlib.Path("rust-opt/src/lib.rs").write_text(os.environ["RUST_LIB"])'
+          python3 -c 'import os, pathlib; pathlib.Path("src/main/java/dev/mitya67/client/Module.java").write_text(os.environ["MODULE_JAVA"])'
           python3 -c 'import os, pathlib; pathlib.Path("src/main/java/dev/mitya67/client/Velocity.java").write_text(os.environ["VELOCITY_JAVA"])'
           python3 -c 'import os, pathlib; pathlib.Path("src/main/java/dev/mitya67/client/Mitya67Client.java").write_text(os.environ["CLIENT_JAVA"])'
           python3 -c 'import os, pathlib; pathlib.Path("src/main/java/dev/mitya67/mixin/VelocityMixin.java").write_text(os.environ["VELOCITY_MIXIN_JAVA"])'
+
+      - name: Build Rust native optimization
+        run: |
+          cd rust-opt
+          cargo build --release
+          cargo build --release --target x86_64-pc-windows-gnu
+          mkdir -p ../src/main/resources/native
+          cp target/release/libmitya67_opt.so ../src/main/resources/native/libmitya67_opt.so
+          cp target/x86_64-pc-windows-gnu/release/mitya67_opt.dll ../src/main/resources/native/mitya67_opt.dll
 
       - name: Build with Gradle
         run: gradle build --no-daemon
