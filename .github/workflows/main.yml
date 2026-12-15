@@ -97,40 +97,36 @@ jobs:
 
         [lib]
         crate-type = ["cdylib"]
-
-        [dependencies]
-        jni = "0.21"
       RUST_LIB: |
-        use jni::objects::{JClass, JNIEnv};
-        use jni::sys::{jboolean, jdouble, JNI_FALSE, JNI_TRUE};
+        use std::ffi::c_void;
 
         #[no_mangle]
         pub extern "system" fn Java_dev_mitya67_client_Mitya67Client_nativeInit(
-            _env: JNIEnv<'_>,
-            _class: JClass<'_>,
+            _env: *mut c_void,
+            _class: *mut c_void,
         ) {
             std::hint::black_box(0);
         }
 
         #[no_mangle]
         pub extern "system" fn Java_dev_mitya67_client_Mitya67Client_nativeAimStep(
-            _env: JNIEnv<'_>,
-            _class: JClass<'_>,
-            current: jdouble,
-            target: jdouble,
-            strength: jdouble,
-        ) -> jdouble {
+            _env: *mut c_void,
+            _class: *mut c_void,
+            current: f64,
+            target: f64,
+            strength: f64,
+        ) -> f64 {
             current + (target - current) * strength
         }
 
         #[no_mangle]
         pub extern "system" fn Java_dev_mitya67_client_Mitya67Client_nativeSmoothYaw(
-            _env: JNIEnv<'_>,
-            _class: JClass<'_>,
-            current: jdouble,
-            target: jdouble,
-            strength: jdouble,
-        ) -> jdouble {
+            _env: *mut c_void,
+            _class: *mut c_void,
+            current: f64,
+            target: f64,
+            strength: f64,
+        ) -> f64 {
             let mut diff = (target - current) % 360.0;
             if diff > 180.0 {
                 diff -= 360.0;
@@ -143,19 +139,15 @@ jobs:
 
         #[no_mangle]
         pub extern "system" fn Java_dev_mitya67_client_Mitya67Client_nativeCheckRange(
-            _env: JNIEnv<'_>,
-            _class: JClass<'_>,
-            dx: jdouble,
-            dy: jdouble,
-            dz: jdouble,
-            range: jdouble,
-        ) -> jboolean {
+            _env: *mut c_void,
+            _class: *mut c_void,
+            dx: f64,
+            dy: f64,
+            dz: f64,
+            range: f64,
+        ) -> u8 {
             let d2 = dx * dx + dy * dy + dz * dz;
-            if d2 <= range * range {
-                JNI_TRUE
-            } else {
-                JNI_FALSE
-            }
+            if d2 <= range * range { 1 } else { 0 }
         }
       MODULE_JAVA: |
         package dev.mitya67.client;
@@ -749,3 +741,4 @@ jobs:
         with:
           name: mitya67-jar
           path: build/libs/*.jar
+          
