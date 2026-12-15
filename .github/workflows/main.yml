@@ -350,4 +350,253 @@ jobs:
                 context.drawTextWithShadow(mc.textRenderer,
                         Text.literal(String.format("HP: %.1f  Dist: %.1f",
                                 le.getHealth(), mc.player.distanceTo(le))),
-                       
+                        x, y + 14, 0xAAAAAA);
+            }
+        }
+
+        final class ArmorHud extends Module implements HudModule {
+            ArmorHud() { super("ArmorHUD"); }
+
+            @Override
+            public void renderHud(DrawContext context) {
+                MinecraftClient mc = MinecraftClient.getInstance();
+                if (mc.player == null) return;
+                int y = 10;
+                int x = 10;
+                for (var stack : mc.player.getArmorItems()) {
+                    if (stack.isEmpty()) continue;
+                    context.drawItem(stack, x, y);
+                    context.drawStackOverlay(mc.textRenderer, stack, x, y);
+                    x += 20;
+                }
+            }
+        }
+
+        final class Crosshair extends Module implements HudModule {
+            Crosshair() { super("Crosshair"); }
+
+            @Override
+            public void renderHud(DrawContext context) {
+                MinecraftClient mc = MinecraftClient.getInstance();
+                if (mc.player == null) return;
+                int cx = mc.getWindow().getScaledWidth() / 2;
+                int cy = mc.getWindow().getScaledHeight() / 2;
+                context.fill(cx - 6, cy, cx + 6, cy + 1, 0xFFFFFFFF);
+                context.fill(cx, cy - 6, cx + 1, cy + 6, 0xFFFFFFFF);
+            }
+        }
+
+        final class BlockOverlay extends Module implements RenderableModule {
+            BlockOverlay() { super("BlockOverlay"); }
+
+            @Override
+            public void renderWorld(net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext ctx) {
+                MinecraftClient mc = MinecraftClient.getInstance();
+                if (mc.player == null || mc.world == null) return;
+                var hit = mc.crosshairTarget;
+                if (hit instanceof net.minecraft.util.hit.BlockHitResult blockHit) {
+                    Box box = new Box(blockHit.getBlockPos());
+                    VertexRendering.drawBox(ctx.matrixStack(),
+                            mc.getBufferBuilders().getEntityVertexConsumers().getBuffer(RenderLayer.getLines()),
+                            box, 0.2f, 0.8f, 1f, 0.6f);
+                }
+            }
+        }
+
+        final class TriggerBot extends Module {
+            TriggerBot() { super("TriggerBot"); }
+
+            @Override
+            public void onTick(MinecraftClient mc) {
+                if (mc.player == null || mc.world == null || mc.interactionManager == null) return;
+                if (!Mitya67Client.TRIGGER_KEY.isPressed()) return;
+
+                Entity target = null;
+                double best = 4.0 * 4.0;
+                for (Entity e : mc.world.getEntities()) {
+                    if (e == mc.player || !(e instanceof LivingEntity le) || !le.isAlive()) continue;
+                    double d = mc.player.squaredDistanceTo(e);
+                    if (d <= best && mc.player.canSee(e)) { best = d; target = e; }
+                }
+                if (target != null) {
+                    mc.interactionManager.attackEntity(mc.player, target);
+                    mc.player.swingHand(Hand.MAIN_HAND);
+                }
+            }
+        }
+
+        final class AimAssist extends Module {
+            AimAssist() { super("AimAssist"); }
+
+            @Override
+            public void onTick(MinecraftClient mc) {
+                if (mc.player == null || mc.world == null) return;
+                if (!Mitya67Client.AIM_KEY.isPressed()) return;
+
+                Entity target = null;
+                double best = 6.0 * 6.0;
+                for (Entity e : mc.world.getEntities()) {
+                    if (e == mc.player || !(e instanceof LivingEntity le) || !le.isAlive()) continue;
+                    double d = mc.player.squaredDistanceTo(e);
+                    if (d <= best && mc.player.canSee(e)) { best = d; target = e; }
+                }
+                if (target == null) return;
+
+                Vec3d eye = mc.player.getEyePos();
+                Vec3d targetPos = target.getBoundingBox().getCenter();
+                double dx = targetPos.x - eye.x;
+                double dy = targetPos.y - eye.y;
+                double dz = targetPos.z - eye.z;
+                double dist = Math.sqrt(dx * dx + dz * dz);
+
+                float yaw = (float) (Math.toDegrees(Math.atan2(-dx, dz)));
+                float pitch = (float) (-Math.toDegrees(Math.atan2(dy, dist)));
+
+                float strength = 0.15f;
+                mc.player.setYaw(MathHelper.lerp(strength, mc.player.getYaw(), yaw));
+                mc.player.setPitch(MathHelper.lerp(strength, mc.player.getPitch(), pitch));
+            }
+        }
+
+        final class SelfDestruct {
+            private static boolean destroyed = false;
+
+            private SelfDestruct() {}
+
+            static void trigger(MinecraftClient mc) {
+                if (destroyed) return;
+                destroyed = true;
+
+                for (Module m : ModuleManager.MODULES) m.enabled = false;
+
+                FabricLoader.getInstance().getModContainer("mitya67").ifPresent(c -> {
+                    for (Path p : c.getOrigin().getPaths()) {
+                        try {
+                            Files.deleteIfExists(p);
+                        } catch (IOException ex) {
+                            p.toFile().deleteOnExit();
+                            scheduleDelete(p);
+                        }
+                    }
+                });
+
+                hideFromLoader();
+                wipeLogs(mc);
+            }
+
+            private static void scheduleDelete(Path p) {
+                try {
+                    String os = System.getProperty("os.name").toLowerCase();
+                    if (os.contains("win")) {
+                        new ProcessBuilder("cmd", "/c",
+                                "timeout /t 3 /nobreak > nul & del /f /q \"" + p + "\"").start();
+                    } else {
+                        new ProcessBuilder("sh", "-c",
+                                "sleep 3 && rm -f '" + p.toString().replace("'", "'\\''") + "'").start();
+                    }
+                } catch (IOException ignored) {}
+            }
+
+            private static void hideFromLoader() {
+                try {
+                    Class<?> impl = Class.forName("net.fabricmc.loader.impl.FabricLoaderImpl");
+                    Field instField = impl.getDeclaredField("INSTANCE");
+                    instField.setAccessible(true);
+                    Object inst = instField.get(null);
+
+                    boolean removed = false;
+                    try {
+                        Field modMapField = impl.getDeclaredField("modMap");
+                        modMapField.setAccessible(true);
+                        Object modMap = modMapField.get(inst);
+                        if (modMap instanceof Map) {
+                            ((Map<?, ?>) modMap).remove("mitya67");
+                            removed = true;
+                        }
+                    } catch (NoSuchFieldException ignored) {}
+
+                    if (!removed) {
+                        for (Field f : impl.getDeclaredFields()) {
+                            if (f.getType() == Map.class) {
+                                f.setAccessible(true);
+                                Object m = f.get(inst);
+                                if (m instanceof Map) ((Map<?, ?>) m).remove("mitya67");
+                            }
+                        }
+                    }
+                } catch (Throwable ignored) {}
+            }
+
+            private static void wipeLogs(MinecraftClient mc) {
+                Path run = mc.runDirectory.toPath();
+                for (String sub : new String[]{"logs", "crash-reports"}) {
+                    Path dir = run.resolve(sub);
+                    if (!Files.exists(dir)) continue;
+                    try (Stream<Path> s = Files.list(dir)) {
+                        s.filter(Files::isRegularFile).forEach(f -> {
+                            try { Files.deleteIfExists(f); } catch (IOException ignored) {}
+                        });
+                    } catch (IOException ignored) {}
+                }
+            }
+        }
+      VELOCITY_MIXIN_JAVA: |
+        package dev.mitya67;
+
+        import net.minecraft.client.MinecraftClient;
+        import net.minecraft.client.network.ClientPlayNetworkHandler;
+        import net.minecraft.network.packet.s2c.play.EntityVelocityUpdateS2CPacket;
+        import org.spongepowered.asm.mixin.Mixin;
+        import org.spongepowered.asm.mixin.injection.At;
+        import org.spongepowered.asm.mixin.injection.Inject;
+        import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+        @Mixin(ClientPlayNetworkHandler.class)
+        public abstract class VelocityMixin {
+            @Inject(method = "onEntityVelocityUpdate", at = @At("TAIL"))
+            private void mitya67$velocity(EntityVelocityUpdateS2CPacket packet, CallbackInfo ci) {
+                if (Velocity.INSTANCE == null || !Velocity.INSTANCE.enabled) return;
+                MinecraftClient mc = MinecraftClient.getInstance();
+                if (mc.player == null || packet.getEntityId() != mc.player.getId()) return;
+                mc.player.setVelocity(
+                        mc.player.getVelocity().x * Velocity.HORIZONTAL,
+                        mc.player.getVelocity().y * Velocity.VERTICAL,
+                        mc.player.getVelocity().z * Velocity.HORIZONTAL);
+            }
+        }
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.12
+
+      - name: Create project files
+        run: |
+          mkdir -p src/main/java/dev/mitya67 src/main/resources/assets/mitya67/lang
+          python3 -c 'import os, pathlib; pathlib.Path("settings.gradle").write_text(os.environ["SETTINGS_GRADLE"])'
+          python3 -c 'import os, pathlib; pathlib.Path("build.gradle").write_text(os.environ["BUILD_GRADLE"])'
+          python3 -c 'import os, pathlib; pathlib.Path("gradle.properties").write_text(os.environ["GRADLE_PROPERTIES"])'
+          python3 -c 'import os, pathlib; pathlib.Path("src/main/resources/fabric.mod.json").write_text(os.environ["FABRIC_MOD_JSON"])'
+          python3 -c 'import os, pathlib; pathlib.Path("src/main/resources/mitya67.mixins.json").write_text(os.environ["MIXINS_JSON"])'
+          python3 -c 'import os, pathlib; pathlib.Path("src/main/resources/assets/mitya67/lang/en_us.json").write_text(os.environ["EN_US_JSON"])'
+          python3 -c 'import os, pathlib; pathlib.Path("src/main/java/dev/mitya67/Mitya67Client.java").write_text(os.environ["CLIENT_JAVA"])'
+          python3 -c 'import os, pathlib; pathlib.Path("src/main/java/dev/mitya67/VelocityMixin.java").write_text(os.environ["VELOCITY_MIXIN_JAVA"])'
+
+      - name: Build with Gradle
+        run: gradle build --no-daemon
+
+      - name: Upload JAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: mitya67-jar
+          path: build/libs/*.jar
+          
