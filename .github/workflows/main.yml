@@ -88,10 +88,6 @@ jobs:
           "key.mitya67.aimassist": "AimAssist",
           "key.mitya67.triggerbot": "TriggerBot",
           "gui.mitya67.title": "mitya67",
-          "gui.mitya67.combat": "Combat",
-          "gui.mitya67.visual": "Visual",
-          "gui.mitya67.fthelper": "FT Helper",
-          "gui.mitya67.search": "Search...",
           "key.mitya67.ft.disorientation": "FT: Disorientation",
           "key.mitya67.ft.explicit_dust": "FT: Explicit Dust",
           "key.mitya67.ft.fireball": "FT: Fireball",
@@ -101,6 +97,66 @@ jobs:
           "key.mitya67.ft.charge": "FT: Charge",
           "key.mitya67.ft.branch": "FT: Branch"
         }
+      CARGO_TOML: |
+        [package]
+        name = "mitya67_opt"
+        version = "0.1.0"
+        edition = "2021"
+
+        [lib]
+        crate-type = ["cdylib"]
+      RUST_LIB: |
+        use std::ffi::c_void;
+
+        #[no_mangle]
+        pub extern "system" fn Java_dev_mitya67_client_Mitya67Client_nativeInit(
+            _env: *mut c_void,
+            _class: *mut c_void,
+        ) {
+            std::hint::black_box(0);
+        }
+
+        #[no_mangle]
+        pub extern "system" fn Java_dev_mitya67_client_Mitya67Client_nativeAimStep(
+            _env: *mut c_void,
+            _class: *mut c_void,
+            current: f64,
+            target: f64,
+            strength: f64,
+        ) -> f64 {
+            current + (target - current) * strength
+        }
+
+        #[no_mangle]
+        pub extern "system" fn Java_dev_mitya67_client_Mitya67Client_nativeSmoothYaw(
+            _env: *mut c_void,
+            _class: *mut c_void,
+            current: f64,
+            target: f64,
+            strength: f64,
+        ) -> f64 {
+            let mut diff = (target - current) % 360.0;
+            if diff > 180.0 {
+                diff -= 360.0;
+            }
+            if diff < -180.0 {
+                diff += 360.0;
+            }
+            current + diff * strength
+        }
+
+        #[no_mangle]
+        pub extern "system" fn Java_dev_mitya67_client_Mitya67Client_nativeCheckRange(
+            _env: *mut c_void,
+            _class: *mut c_void,
+            dx: f64,
+            dy: f64,
+            dz: f64,
+            range: f64,
+        ) -> u8 {
+            let d2 = dx * dx + dy * dy + dz * dz;
+            if d2 <= range * range { 1 } else { 0 }
+        }
       MODULE_JAVA: |
         package dev.mitya67.client;
 
@@ -108,7 +164,7 @@ jobs:
 
         public abstract class Module {
             public final String name;
-            public boolean enabled = false;
+            public boolean enabled = true;
             public String category = "Combat";
 
             protected Module(String name, String category) {
@@ -347,31 +403,36 @@ jobs:
                 }).dimensions(left, top + 48, 90, 20).build());
 
                 searchField = new TextFieldWidget(this.textRenderer, 140, 30, 200, 20, Text.literal("Search..."));
+                searchField.setChangedListener(s -> rebuild());
                 addDrawableChild(searchField);
 
                 rebuild();
             }
 
             private void rebuild() {
-                for (ButtonWidget b : moduleButtons) remove(b);
+                for (ButtonWidget b : moduleButtons) {
+                    this.remove(b);
+                }
                 moduleButtons.clear();
 
-                int y = 70;
-                for (Module m : ModuleManager.MODULES) {
-                    if (!m.category.equals(selectedCategory)) continue;
-                    if (searchField != null && !searchField.getText().isEmpty()
-                            && !m.name.toLowerCase().contains(searchField.getText().toLowerCase())) continue;
+                if (!selectedCategory.equals("FT Helper")) {
+                    int y = 70;
+                    for (Module m : ModuleManager.MODULES) {
+                        if (!m.category.equals(selectedCategory)) continue;
+                        if (searchField != null && !searchField.getText().isEmpty()
+                                && !m.name.toLowerCase().contains(searchField.getText().toLowerCase())) continue;
 
-                    ButtonWidget button = ButtonWidget.builder(
-                            Text.literal(m.name + (m.enabled ? " [ON]" : " [OFF]")),
-                            btn -> {
-                                m.toggle();
-                                btn.setMessage(Text.literal(m.name + (m.enabled ? " [ON]" : " [OFF]")));
-                            }
-                    ).dimensions(140, y, 160, 20).build();
-                    addDrawableChild(button);
-                    moduleButtons.add(button);
-                    y += 24;
+                        ButtonWidget button = ButtonWidget.builder(
+                                Text.literal(m.name + (m.enabled ? " [ON]" : " [OFF]")),
+                                btn -> {
+                                    m.toggle();
+                                    btn.setMessage(Text.literal(m.name + (m.enabled ? " [ON]" : " [OFF]")));
+                                }
+                        ).dimensions(140, y, 160, 20).build();
+                        addDrawableChild(button);
+                        moduleButtons.add(button);
+                        y += 24;
+                    }
                 }
             }
 
@@ -380,7 +441,19 @@ jobs:
                 context.fill(0, 0, this.width, this.height, 0xCC000000);
                 context.fill(10, 20, 120, this.height - 20, 0xAA1E1E1E);
                 context.fill(130, 20, this.width - 10, this.height - 20, 0xAA1E1E1E);
-                context.drawTextWithShadow(this.textRenderer, Text.literal("mitya67"), 140, 45, 0xFFFFFF);
+                context.drawTextWithShadow(this.textRenderer, Text.literal("mitya67"), 140, 50, 0xFFFFFF);
+
+                if (selectedCategory.equals("FT Helper")) {
+                    int y = 70;
+                    for (FtAction action : Mitya67Client.FT_ACTIONS) {
+                        String keyName = action.key.getBoundKeyLocalizedText().getString();
+                        context.drawTextWithShadow(this.textRenderer,
+                                Text.literal(action.itemName + " — [" + keyName + "]"),
+                                140, y, 0xFFFFFF);
+                        y += 18;
+                    }
+                }
+
                 super.render(context, mouseX, mouseY, delta);
             }
 
