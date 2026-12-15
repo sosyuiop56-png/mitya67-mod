@@ -87,67 +87,19 @@ jobs:
           "key.mitya67.panic": "Panic (Self-Destruct)",
           "key.mitya67.aimassist": "AimAssist",
           "key.mitya67.triggerbot": "TriggerBot",
-          "gui.mitya67.title": "mitya67"
-        }
-      CARGO_TOML: |
-        [package]
-        name = "mitya67_opt"
-        version = "0.1.0"
-        edition = "2021"
-
-        [lib]
-        crate-type = ["cdylib"]
-      RUST_LIB: |
-        use std::ffi::c_void;
-
-        #[no_mangle]
-        pub extern "system" fn Java_dev_mitya67_client_Mitya67Client_nativeInit(
-            _env: *mut c_void,
-            _class: *mut c_void,
-        ) {
-            std::hint::black_box(0);
-        }
-
-        #[no_mangle]
-        pub extern "system" fn Java_dev_mitya67_client_Mitya67Client_nativeAimStep(
-            _env: *mut c_void,
-            _class: *mut c_void,
-            current: f64,
-            target: f64,
-            strength: f64,
-        ) -> f64 {
-            current + (target - current) * strength
-        }
-
-        #[no_mangle]
-        pub extern "system" fn Java_dev_mitya67_client_Mitya67Client_nativeSmoothYaw(
-            _env: *mut c_void,
-            _class: *mut c_void,
-            current: f64,
-            target: f64,
-            strength: f64,
-        ) -> f64 {
-            let mut diff = (target - current) % 360.0;
-            if diff > 180.0 {
-                diff -= 360.0;
-            }
-            if diff < -180.0 {
-                diff += 360.0;
-            }
-            current + diff * strength
-        }
-
-        #[no_mangle]
-        pub extern "system" fn Java_dev_mitya67_client_Mitya67Client_nativeCheckRange(
-            _env: *mut c_void,
-            _class: *mut c_void,
-            dx: f64,
-            dy: f64,
-            dz: f64,
-            range: f64,
-        ) -> u8 {
-            let d2 = dx * dx + dy * dy + dz * dz;
-            if d2 <= range * range { 1 } else { 0 }
+          "gui.mitya67.title": "mitya67",
+          "gui.mitya67.combat": "Combat",
+          "gui.mitya67.visual": "Visual",
+          "gui.mitya67.fthelper": "FT Helper",
+          "gui.mitya67.search": "Search...",
+          "key.mitya67.ft.disorientation": "FT: Disorientation",
+          "key.mitya67.ft.explicit_dust": "FT: Explicit Dust",
+          "key.mitya67.ft.fireball": "FT: Fireball",
+          "key.mitya67.ft.trap": "FT: Trap",
+          "key.mitya67.ft.perka": "FT: Perka",
+          "key.mitya67.ft.plast": "FT: Plast",
+          "key.mitya67.ft.charge": "FT: Charge",
+          "key.mitya67.ft.branch": "FT: Branch"
         }
       MODULE_JAVA: |
         package dev.mitya67.client;
@@ -156,9 +108,13 @@ jobs:
 
         public abstract class Module {
             public final String name;
-            public boolean enabled = true;
+            public boolean enabled = false;
+            public String category = "Combat";
 
-            protected Module(String name) { this.name = name; }
+            protected Module(String name, String category) {
+                this.name = name;
+                this.category = category;
+            }
 
             public void toggle() { enabled = !enabled; }
             public void onTick(MinecraftClient mc) {}
@@ -172,7 +128,7 @@ jobs:
             public static Velocity INSTANCE;
 
             Velocity() {
-                super("Velocity");
+                super("Velocity", "Combat");
                 INSTANCE = this;
             }
         }
@@ -189,6 +145,7 @@ jobs:
         import net.minecraft.client.gui.DrawContext;
         import net.minecraft.client.gui.screen.Screen;
         import net.minecraft.client.gui.widget.ButtonWidget;
+        import net.minecraft.client.gui.widget.TextFieldWidget;
         import net.minecraft.client.option.KeyBinding;
         import net.minecraft.client.render.RenderLayer;
         import net.minecraft.client.render.VertexConsumerProvider;
@@ -200,6 +157,7 @@ jobs:
         import net.minecraft.entity.attribute.EntityAttributeInstance;
         import net.minecraft.entity.attribute.EntityAttributes;
         import net.minecraft.entity.player.PlayerEntity;
+        import net.minecraft.item.ItemStack;
         import net.minecraft.text.Text;
         import net.minecraft.util.Hand;
         import net.minecraft.util.math.Box;
@@ -231,6 +189,8 @@ jobs:
             public static final KeyBinding TRIGGER_KEY = new KeyBinding(
                     "key.mitya67.triggerbot",
                     InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_LEFT_SHIFT, "category.mitya67");
+
+            public static final List<FtAction> FT_ACTIONS = new ArrayList<>();
 
             public static native void nativeInit();
             public static native double nativeAimStep(double current, double target, double strength);
@@ -286,11 +246,27 @@ jobs:
                 KeyBindingHelper.registerKeyBinding(AIM_KEY);
                 KeyBindingHelper.registerKeyBinding(TRIGGER_KEY);
 
+                registerFtAction("key.mitya67.ft.disorientation", GLFW.GLFW_KEY_1, "дезориентация");
+                registerFtAction("key.mitya67.ft.explicit_dust", GLFW.GLFW_KEY_2, "явная пыль");
+                registerFtAction("key.mitya67.ft.fireball", GLFW.GLFW_KEY_3, "огненный шар");
+                registerFtAction("key.mitya67.ft.trap", GLFW.GLFW_KEY_4, "трапка");
+                registerFtAction("key.mitya67.ft.perka", GLFW.GLFW_KEY_5, "перка");
+                registerFtAction("key.mitya67.ft.plast", GLFW.GLFW_KEY_6, "пласт");
+                registerFtAction("key.mitya67.ft.charge", GLFW.GLFW_KEY_7, "заряд");
+                registerFtAction("key.mitya67.ft.branch", GLFW.GLFW_KEY_8, "ветка");
+
                 ModuleManager.init();
 
                 ClientTickEvents.END_CLIENT_TICK.register(client -> {
                     while (GUI_KEY.wasPressed()) client.setScreen(new Mitya67Screen());
                     while (PANIC.wasPressed()) SelfDestruct.trigger(client);
+
+                    for (FtAction action : FT_ACTIONS) {
+                        while (action.key.wasPressed()) {
+                            useItem(client, action.itemName);
+                        }
+                    }
+
                     ModuleManager.onTick(client);
                 });
 
@@ -306,40 +282,110 @@ jobs:
                     }
                 });
             }
+
+            private static void registerFtAction(String translationKey, int defaultKey, String itemName) {
+                KeyBinding key = new KeyBinding(translationKey, InputUtil.Type.KEYSYM, defaultKey, "category.mitya67");
+                KeyBindingHelper.registerKeyBinding(key);
+                FT_ACTIONS.add(new FtAction(key, itemName));
+            }
+
+            private static void useItem(MinecraftClient mc, String itemName) {
+                if (mc.player == null || mc.interactionManager == null) return;
+                String lower = itemName.toLowerCase();
+
+                for (int i = 0; i < mc.player.getInventory().main.size(); i++) {
+                    ItemStack stack = mc.player.getInventory().main.get(i);
+                    if (stack.isEmpty()) continue;
+                    if (stack.getName().getString().toLowerCase().contains(lower)) {
+                        int prev = mc.player.getInventory().selectedSlot;
+                        mc.player.getInventory().selectedSlot = i;
+                        mc.interactionManager.interactItem(mc.player, Hand.MAIN_HAND);
+                        mc.player.getInventory().selectedSlot = prev;
+                        return;
+                    }
+                }
+            }
+        }
+
+        final class FtAction {
+            public final KeyBinding key;
+            public final String itemName;
+
+            FtAction(KeyBinding key, String itemName) {
+                this.key = key;
+                this.itemName = itemName;
+            }
         }
 
         final class Mitya67Screen extends Screen {
+            private String selectedCategory = "Combat";
+            private TextFieldWidget searchField;
+            private final List<ButtonWidget> moduleButtons = new ArrayList<>();
+
             Mitya67Screen() {
-                super(Text.translatable("gui.mitya67.title"));
+                super(Text.literal("mitya67"));
             }
 
             @Override
             protected void init() {
-                int y = 40;
+                int left = 20;
+                int top = 30;
+
+                addDrawableChild(ButtonWidget.builder(Text.literal("Combat"), btn -> {
+                    selectedCategory = "Combat";
+                    rebuild();
+                }).dimensions(left, top, 90, 20).build());
+
+                addDrawableChild(ButtonWidget.builder(Text.literal("Visual"), btn -> {
+                    selectedCategory = "Visual";
+                    rebuild();
+                }).dimensions(left, top + 24, 90, 20).build());
+
+                addDrawableChild(ButtonWidget.builder(Text.literal("FT Helper"), btn -> {
+                    selectedCategory = "FT Helper";
+                    rebuild();
+                }).dimensions(left, top + 48, 90, 20).build());
+
+                searchField = new TextFieldWidget(this.textRenderer, 140, 30, 200, 20, Text.literal("Search..."));
+                addDrawableChild(searchField);
+
+                rebuild();
+            }
+
+            private void rebuild() {
+                for (ButtonWidget b : moduleButtons) remove(b);
+                moduleButtons.clear();
+
+                int y = 70;
                 for (Module m : ModuleManager.MODULES) {
+                    if (!m.category.equals(selectedCategory)) continue;
+                    if (searchField != null && !searchField.getText().isEmpty()
+                            && !m.name.toLowerCase().contains(searchField.getText().toLowerCase())) continue;
+
                     ButtonWidget button = ButtonWidget.builder(
                             Text.literal(m.name + (m.enabled ? " [ON]" : " [OFF]")),
                             btn -> {
                                 m.toggle();
                                 btn.setMessage(Text.literal(m.name + (m.enabled ? " [ON]" : " [OFF]")));
                             }
-                    ).dimensions(this.width / 2 - 80, y, 160, 20).build();
-                    this.addDrawableChild(button);
+                    ).dimensions(140, y, 160, 20).build();
+                    addDrawableChild(button);
+                    moduleButtons.add(button);
                     y += 24;
                 }
             }
 
             @Override
             public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+                context.fill(0, 0, this.width, this.height, 0xCC000000);
+                context.fill(10, 20, 120, this.height - 20, 0xAA1E1E1E);
+                context.fill(130, 20, this.width - 10, this.height - 20, 0xAA1E1E1E);
+                context.drawTextWithShadow(this.textRenderer, Text.literal("mitya67"), 140, 45, 0xFFFFFF);
                 super.render(context, mouseX, mouseY, delta);
-                context.drawCenteredTextWithShadow(this.textRenderer, this.title,
-                        this.width / 2, 15, 0xFFFFFF);
             }
 
             @Override
-            public boolean shouldPause() {
-                return false;
-            }
+            public boolean shouldPause() { return false; }
         }
 
         interface RenderableModule {
@@ -375,7 +421,7 @@ jobs:
             private static final double RANGE = 4.5;
             private int cooldown;
 
-            KillAura() { super("KillAura"); }
+            KillAura() { super("KillAura", "Combat"); }
 
             @Override
             public void onTick(MinecraftClient mc) {
@@ -407,7 +453,7 @@ jobs:
             private static final double BLOCK_REACH = 6.0;
             private static final double ENTITY_REACH = 6.0;
 
-            Reach() { super("Reach"); }
+            Reach() { super("Reach", "Combat"); }
 
             @Override
             public void onTick(MinecraftClient mc) {
@@ -420,7 +466,7 @@ jobs:
         }
 
         final class ESP extends Module implements RenderableModule {
-            ESP() { super("ESP"); }
+            ESP() { super("ESP", "Visual"); }
 
             @Override
             public void renderWorld(net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext ctx) {
@@ -441,7 +487,7 @@ jobs:
         }
 
         final class TargetHud extends Module implements HudModule {
-            TargetHud() { super("TargetHUD"); }
+            TargetHud() { super("TargetHUD", "Visual"); }
 
             @Override
             public void renderHud(DrawContext context) {
@@ -470,7 +516,7 @@ jobs:
         }
 
         final class ArmorHud extends Module implements HudModule {
-            ArmorHud() { super("ArmorHUD"); }
+            ArmorHud() { super("ArmorHUD", "Visual"); }
 
             @Override
             public void renderHud(DrawContext context) {
@@ -488,7 +534,7 @@ jobs:
         }
 
         final class Crosshair extends Module implements HudModule {
-            Crosshair() { super("Crosshair"); }
+            Crosshair() { super("Crosshair", "Visual"); }
 
             @Override
             public void renderHud(DrawContext context) {
@@ -502,7 +548,7 @@ jobs:
         }
 
         final class BlockOverlay extends Module implements RenderableModule {
-            BlockOverlay() { super("BlockOverlay"); }
+            BlockOverlay() { super("BlockOverlay", "Visual"); }
 
             @Override
             public void renderWorld(net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext ctx) {
@@ -519,7 +565,7 @@ jobs:
         }
 
         final class TriggerBot extends Module {
-            TriggerBot() { super("TriggerBot"); }
+            TriggerBot() { super("TriggerBot", "Combat"); }
 
             @Override
             public void onTick(MinecraftClient mc) {
@@ -546,7 +592,7 @@ jobs:
         }
 
         final class AimAssist extends Module {
-            AimAssist() { super("AimAssist"); }
+            AimAssist() { super("AimAssist", "Combat"); }
 
             @Override
             public void onTick(MinecraftClient mc) {
@@ -741,4 +787,3 @@ jobs:
         with:
           name: mitya67-jar
           path: build/libs/*.jar
-          
