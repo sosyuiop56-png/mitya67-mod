@@ -89,6 +89,19 @@ jobs:
           "key.mitya67.triggerbot": "TriggerBot",
           "gui.mitya67.title": "mitya67"
         }
+      VELOCITY_JAVA: |
+        package dev.mitya67.client;
+
+        final class Velocity extends Module {
+            public static final double HORIZONTAL = 0.0;
+            public static final double VERTICAL = 0.0;
+            public static Velocity INSTANCE;
+
+            Velocity() {
+                super("Velocity");
+                INSTANCE = this;
+            }
+        }
       CLIENT_JAVA: |
         package dev.mitya67.client;
 
@@ -290,17 +303,6 @@ jobs:
                 EntityAttributeInstance e = mc.player.getAttributeInstance(EntityAttributes.ENTITY_INTERACTION_RANGE);
                 if (b != null) b.setBaseValue(enabled ? BLOCK_REACH : BLOCK_DEFAULT);
                 if (e != null) e.setBaseValue(enabled ? ENTITY_REACH : ENTITY_DEFAULT);
-            }
-        }
-
-        public final class Velocity extends Module {
-            public static final double HORIZONTAL = 0.0;
-            public static final double VERTICAL = 0.0;
-            public static Velocity INSTANCE;
-
-            Velocity() {
-                super("Velocity");
-                INSTANCE = this;
             }
         }
 
@@ -589,6 +591,7 @@ jobs:
           python3 -c 'import os, pathlib; pathlib.Path("src/main/resources/fabric.mod.json").write_text(os.environ["FABRIC_MOD_JSON"])'
           python3 -c 'import os, pathlib; pathlib.Path("src/main/resources/mitya67.mixins.json").write_text(os.environ["MIXINS_JSON"])'
           python3 -c 'import os, pathlib; pathlib.Path("src/main/resources/assets/mitya67/lang/en_us.json").write_text(os.environ["EN_US_JSON"])'
+          python3 -c 'import os, pathlib; pathlib.Path("src/main/java/dev/mitya67/client/Velocity.java").write_text(os.environ["VELOCITY_JAVA"])'
           python3 -c 'import os, pathlib; pathlib.Path("src/main/java/dev/mitya67/client/Mitya67Client.java").write_text(os.environ["CLIENT_JAVA"])'
           python3 -c 'import os, pathlib; pathlib.Path("src/main/java/dev/mitya67/mixin/VelocityMixin.java").write_text(os.environ["VELOCITY_MIXIN_JAVA"])'
 
