@@ -97,6 +97,7 @@ jobs:
         import net.fabricmc.loader.api.FabricLoader;
         import net.minecraft.client.MinecraftClient;
         import net.minecraft.client.gui.screen.Screen;
+        import net.minecraft.client.gui.widget.ButtonWidget;
         import net.minecraft.client.option.KeyBinding;
         import net.minecraft.client.render.RenderLayer;
         import net.minecraft.client.render.VertexConsumerProvider;
@@ -152,13 +153,14 @@ jobs:
             protected void init() {
                 int y = 40;
                 for (Module m : ModuleManager.MODULES) {
-                    addRenderableWidget(net.minecraft.client.gui.widget.ButtonWidget.builder(
+                    ButtonWidget button = ButtonWidget.builder(
                             Text.literal(m.name + (m.enabled ? " [ON]" : " [OFF]")),
                             btn -> {
                                 m.toggle();
                                 btn.setMessage(Text.literal(m.name + (m.enabled ? " [ON]" : " [OFF]")));
                             }
-                    ).dimensions(this.width / 2 - 80, y, 160, 20).build());
+                    ).bounds(this.width / 2 - 80, y, 160, 20).build();
+                    this.addRenderableWidget(button);
                     y += 24;
                 }
             }
@@ -242,8 +244,8 @@ jobs:
             @Override
             public void onTick(MinecraftClient mc) {
                 if (mc.player == null) return;
-                EntityAttributeInstance b = mc.player.getAttributeInstance(EntityAttributes.PLAYER_BLOCK_INTERACTION_RANGE);
-                EntityAttributeInstance e = mc.player.getAttributeInstance(EntityAttributes.PLAYER_ENTITY_INTERACTION_RANGE);
+                EntityAttributeInstance b = mc.player.getAttributeInstance(EntityAttributes.BLOCK_INTERACTION_RANGE);
+                EntityAttributeInstance e = mc.player.getAttributeInstance(EntityAttributes.ENTITY_INTERACTION_RANGE);
                 if (b != null) b.setBaseValue(enabled ? BLOCK_REACH : BLOCK_DEFAULT);
                 if (e != null) e.setBaseValue(enabled ? ENTITY_REACH : ENTITY_DEFAULT);
             }
