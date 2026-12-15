@@ -18,32 +18,23 @@ jobs:
         }
       BUILD_GRADLE: |
         buildscript {
-            repositories {
-                mavenCentral()
-            }
-            dependencies {
-                classpath 'com.google.code.gson:gson:2.11.0'
-            }
+            repositories { mavenCentral() }
+            dependencies { classpath 'com.google.code.gson:gson:2.11.0' }
         }
-
         plugins {
             id 'fabric-loom' version '1.9.2'
             id 'java'
         }
-
         version = project.mod_version
         group = project.maven_group
         base { archivesName = project.archives_base_name }
-
         repositories { mavenCentral() }
-
         dependencies {
             minecraft "com.mojang:minecraft:${project.minecraft_version}"
             mappings "net.fabricmc:yarn:${project.yarn_mappings}:v2"
             modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
             modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
         }
-
         java {
             sourceCompatibility = JavaVersion.VERSION_21
             targetCompatibility = JavaVersion.VERSION_21
@@ -56,12 +47,12 @@ jobs:
         fabric_version=0.119.2+1.21.4
         maven_group=dev.mitya67
         archives_base_name=mitya67
-        mod_version=1.0.0
+        mod_version=1.1.0
       FABRIC_MOD_JSON: |
         {
           "schemaVersion": 1,
           "id": "mitya67",
-          "version": "1.0.0",
+          "version": "1.1.0",
           "name": "mitya67",
           "environment": "client",
           "entrypoints": { "client": ["dev.mitya67.client.Mitya67Client"] },
@@ -85,8 +76,6 @@ jobs:
           "category.mitya67": "mitya67",
           "key.mitya67.gui": "Open GUI",
           "key.mitya67.panic": "Panic (Self-Destruct)",
-          "key.mitya67.aimassist": "AimAssist",
-          "key.mitya67.triggerbot": "TriggerBot",
           "gui.mitya67.title": "mitya67",
           "key.mitya67.ft.disorientation": "FT: Disorientation",
           "key.mitya67.ft.explicit_dust": "FT: Explicit Dust",
@@ -102,91 +91,34 @@ jobs:
         name = "mitya67_opt"
         version = "0.1.0"
         edition = "2021"
-
         [lib]
         crate-type = ["cdylib"]
       RUST_LIB: |
         use std::ffi::c_void;
-
-        #[no_mangle]
-        pub extern "system" fn Java_dev_mitya67_client_Mitya67Client_nativeInit(
-            _env: *mut c_void,
-            _class: *mut c_void,
-        ) {
-            std::hint::black_box(0);
+        #[no_mangle] pub extern "system" fn Java_dev_mitya67_client_Mitya67Client_nativeInit(_e:*mut c_void,_c:*mut c_void){std::hint::black_box(0);}
+        #[no_mangle] pub extern "system" fn Java_dev_mitya67_client_Mitya67Client_nativeAimStep(_e:*mut c_void,_c:*mut c_void,cur:f64,tgt:f64,strg:f64)->f64{cur+(tgt-cur)*strg}
+        #[no_mangle] pub extern "system" fn Java_dev_mitya67_client_Mitya67Client_nativeSmoothYaw(_e:*mut c_void,_c:*mut c_void,cur:f64,tgt:f64,strg:f64)->f64{
+            let mut d=(tgt-cur)%360.0; if d>180.0{d-=360.0} if d<-180.0{d+=360.0} cur+d*strg
         }
-
-        #[no_mangle]
-        pub extern "system" fn Java_dev_mitya67_client_Mitya67Client_nativeAimStep(
-            _env: *mut c_void,
-            _class: *mut c_void,
-            current: f64,
-            target: f64,
-            strength: f64,
-        ) -> f64 {
-            current + (target - current) * strength
-        }
-
-        #[no_mangle]
-        pub extern "system" fn Java_dev_mitya67_client_Mitya67Client_nativeSmoothYaw(
-            _env: *mut c_void,
-            _class: *mut c_void,
-            current: f64,
-            target: f64,
-            strength: f64,
-        ) -> f64 {
-            let mut diff = (target - current) % 360.0;
-            if diff > 180.0 {
-                diff -= 360.0;
-            }
-            if diff < -180.0 {
-                diff += 360.0;
-            }
-            current + diff * strength
-        }
-
-        #[no_mangle]
-        pub extern "system" fn Java_dev_mitya67_client_Mitya67Client_nativeCheckRange(
-            _env: *mut c_void,
-            _class: *mut c_void,
-            dx: f64,
-            dy: f64,
-            dz: f64,
-            range: f64,
-        ) -> u8 {
-            let d2 = dx * dx + dy * dy + dz * dz;
-            if d2 <= range * range { 1 } else { 0 }
+        #[no_mangle] pub extern "system" fn Java_dev_mitya67_client_Mitya67Client_nativeCheckRange(_e:*mut c_void,_c:*mut c_void,dx:f64,dy:f64,dz:f64,r:f64)->u8{
+            if dx*dx+dy*dy+dz*dz<=r*r{1}else{0}
         }
       MODULE_JAVA: |
         package dev.mitya67.client;
-
         import net.minecraft.client.MinecraftClient;
-
         public abstract class Module {
-            public final String name;
-            public boolean enabled = true;
-            public String category = "Combat";
-
-            protected Module(String name, String category) {
-                this.name = name;
-                this.category = category;
-            }
-
-            public void toggle() { enabled = !enabled; }
-            public void onTick(MinecraftClient mc) {}
+            public final String name, category;
+            public boolean enabled;
+            public Module(String n,String c){name=n;category=c;}
+            public void toggle(){enabled=!enabled;}
+            public void onTick(MinecraftClient mc){}
         }
       VELOCITY_JAVA: |
         package dev.mitya67.client;
-
         public final class Velocity extends Module {
-            public static final double HORIZONTAL = 0.0;
-            public static final double VERTICAL = 0.0;
+            public static final double H=0.0,V=0.0;
             public static Velocity INSTANCE;
-
-            Velocity() {
-                super("Velocity", "Combat");
-                INSTANCE = this;
-            }
+            Velocity(){super("Velocity","Combat");INSTANCE=this;enabled=true;}
         }
       CLIENT_JAVA: |
         package dev.mitya67.client;
@@ -220,7 +152,6 @@ jobs:
         import net.minecraft.util.math.MathHelper;
         import net.minecraft.util.math.Vec3d;
         import org.lwjgl.glfw.GLFW;
-
         import java.io.IOException;
         import java.io.InputStream;
         import java.lang.reflect.Field;
@@ -233,130 +164,79 @@ jobs:
         import java.util.stream.Stream;
 
         public final class Mitya67Client implements ClientModInitializer {
-            public static final KeyBinding GUI_KEY = new KeyBinding(
-                    "key.mitya67.gui",
-                    InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_F7, "category.mitya67");
-            public static final KeyBinding PANIC = new KeyBinding(
-                    "key.mitya67.panic",
-                    InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_F12, "category.mitya67");
-            public static final KeyBinding AIM_KEY = new KeyBinding(
-                    "key.mitya67.aimassist",
-                    InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_LEFT_ALT, "category.mitya67");
-            public static final KeyBinding TRIGGER_KEY = new KeyBinding(
-                    "key.mitya67.triggerbot",
-                    InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_LEFT_SHIFT, "category.mitya67");
-
+            public static final KeyBinding GUI_KEY = new KeyBinding("key.mitya67.gui", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_F7, "category.mitya67");
+            public static final KeyBinding PANIC = new KeyBinding("key.mitya67.panic", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_F12, "category.mitya67");
             public static final List<FtAction> FT_ACTIONS = new ArrayList<>();
-
             public static native void nativeInit();
-            public static native double nativeAimStep(double current, double target, double strength);
-            public static native double nativeSmoothYaw(double current, double target, double strength);
-            public static native boolean nativeCheckRange(double dx, double dy, double dz, double range);
-
-            private static boolean nativeLoaded = false;
-
+            public static native double nativeAimStep(double cur,double tgt,double strg);
+            public static native double nativeSmoothYaw(double cur,double tgt,double strg);
+            public static native boolean nativeCheckRange(double dx,double dy,double dz,double r);
+            private static boolean nativeLoaded=false;
             static {
                 try {
-                    String os = System.getProperty("os.name").toLowerCase();
-                    String res;
-                    if (os.contains("win")) res = "/native/mitya67_opt.dll";
-                    else if (os.contains("mac")) res = "/native/libmitya67_opt.dylib";
-                    else res = "/native/libmitya67_opt.so";
-
-                    InputStream in = Mitya67Client.class.getResourceAsStream(res);
-                    if (in != null) {
-                        String ext = res.substring(res.lastIndexOf('.'));
-                        Path tmp = Files.createTempFile("mitya67_opt_", ext);
-                        Files.copy(in, tmp, StandardCopyOption.REPLACE_EXISTING);
-                        in.close();
-                        tmp.toFile().deleteOnExit();
+                    String os=System.getProperty("os.name").toLowerCase();
+                    String res=os.contains("win")?"/native/mitya67_opt.dll":os.contains("mac")?"/native/libmitya67_opt.dylib":"/native/libmitya67_opt.so";
+                    InputStream in=Mitya67Client.class.getResourceAsStream(res);
+                    if(in!=null){
+                        String ext=res.substring(res.lastIndexOf('.'));
+                        Path tmp=Files.createTempFile("mitya67_opt_",ext);
+                        Files.copy(in,tmp,StandardCopyOption.REPLACE_EXISTING);
+                        in.close(); tmp.toFile().deleteOnExit();
                         System.load(tmp.toAbsolutePath().toString());
-                        nativeLoaded = true;
-                        nativeInit();
+                        nativeLoaded=true; nativeInit();
                     }
-                } catch (Throwable ignored) {}
+                } catch(Throwable ignored){}
             }
-
-            public static double aimStep(double cur, double target, double strength) {
-                return nativeLoaded ? nativeAimStep(cur, target, strength)
-                        : MathHelper.lerp((float) strength, (float) cur, (float) target);
+            public static double aimStep(double c,double t,double s){return nativeLoaded?nativeAimStep(c,t,s):MathHelper.lerp((float)s,(float)c,(float)t);}
+            public static double smoothYaw(double c,double t,double s){
+                if(nativeLoaded) return nativeSmoothYaw(c,t,s);
+                double d=(t-c)%360.0; if(d>180.0)d-=360.0; if(d<-180.0)d+=360.0; return c+d*s;
             }
-
-            public static double smoothYaw(double cur, double target, double strength) {
-                if (nativeLoaded) return nativeSmoothYaw(cur, target, strength);
-                double diff = (target - cur) % 360.0;
-                if (diff > 180.0) diff -= 360.0;
-                if (diff < -180.0) diff += 360.0;
-                return cur + diff * strength;
+            public static boolean checkRange(double dx,double dy,double dz,double r){
+                if(nativeLoaded) return nativeCheckRange(dx,dy,dz,r);
+                return dx*dx+dy*dy+dz*dz<=r*r;
             }
-
-            public static boolean checkRange(double dx, double dy, double dz, double range) {
-                if (nativeLoaded) return nativeCheckRange(dx, dy, dz, range);
-                return dx * dx + dy * dy + dz * dz <= range * range;
-            }
-
-            @Override
-            public void onInitializeClient() {
+            @Override public void onInitializeClient(){
                 KeyBindingHelper.registerKeyBinding(GUI_KEY);
                 KeyBindingHelper.registerKeyBinding(PANIC);
-                KeyBindingHelper.registerKeyBinding(AIM_KEY);
-                KeyBindingHelper.registerKeyBinding(TRIGGER_KEY);
-
-                registerFtAction("key.mitya67.ft.disorientation", GLFW.GLFW_KEY_1, "дезориентация");
-                registerFtAction("key.mitya67.ft.explicit_dust", GLFW.GLFW_KEY_2, "явная пыль");
-                registerFtAction("key.mitya67.ft.fireball", GLFW.GLFW_KEY_3, "огненный шар");
-                registerFtAction("key.mitya67.ft.trap", GLFW.GLFW_KEY_4, "трапка");
-                registerFtAction("key.mitya67.ft.perka", GLFW.GLFW_KEY_5, "перка");
-                registerFtAction("key.mitya67.ft.plast", GLFW.GLFW_KEY_6, "пласт");
-                registerFtAction("key.mitya67.ft.charge", GLFW.GLFW_KEY_7, "заряд");
-                registerFtAction("key.mitya67.ft.branch", GLFW.GLFW_KEY_8, "ветка");
-
+                registerFt("key.mitya67.ft.disorientation",GLFW.GLFW_KEY_1,"дезориентация");
+                registerFt("key.mitya67.ft.explicit_dust",GLFW.GLFW_KEY_2,"явная пыль");
+                registerFt("key.mitya67.ft.fireball",GLFW.GLFW_KEY_3,"огненный шар");
+                registerFt("key.mitya67.ft.trap",GLFW.GLFW_KEY_4,"трапка");
+                registerFt("key.mitya67.ft.perka",GLFW.GLFW_KEY_5,"перка");
+                registerFt("key.mitya67.ft.plast",GLFW.GLFW_KEY_6,"пласт");
+                registerFt("key.mitya67.ft.charge",GLFW.GLFW_KEY_7,"заряд");
+                registerFt("key.mitya67.ft.branch",GLFW.GLFW_KEY_8,"ветка");
                 ModuleManager.init();
-
-                ClientTickEvents.END_CLIENT_TICK.register(client -> {
-                    while (GUI_KEY.wasPressed()) client.setScreen(new Mitya67Screen());
-                    while (PANIC.wasPressed()) SelfDestruct.trigger(client);
-
-                    for (FtAction action : FT_ACTIONS) {
-                        while (action.key.wasPressed()) {
-                            useItem(client, action.itemName);
-                        }
-                    }
-
-                    ModuleManager.onTick(client);
+                ClientTickEvents.END_CLIENT_TICK.register(c->{
+                    while(GUI_KEY.wasPressed()) c.setScreen(new Mitya67Screen());
+                    while(PANIC.wasPressed()) SelfDestruct.trigger(c);
+                    for(FtAction a:FT_ACTIONS) while(a.key.wasPressed()) useItem(c,a.itemName);
+                    ModuleManager.onTick(c);
                 });
-
-                WorldRenderEvents.AFTER_TRANSLUCENT.register(ctx -> {
-                    for (Module m : ModuleManager.MODULES) {
-                        if (m.enabled && m instanceof RenderableModule r) r.renderWorld(ctx);
-                    }
+                WorldRenderEvents.AFTER_TRANSLUCENT.register(ctx->{
+                    for(Module m:ModuleManager.MODULES) if(m.enabled&&m instanceof RenderableModule r) r.renderWorld(ctx);
                 });
-
-                HudRenderCallback.EVENT.register((context, tickCounter) -> {
-                    for (Module m : ModuleManager.MODULES) {
-                        if (m.enabled && m instanceof HudModule h) h.renderHud(context);
-                    }
+                HudRenderCallback.EVENT.register((ctx,tick)->{
+                    for(Module m:ModuleManager.MODULES) if(m.enabled&&m instanceof HudModule h) h.renderHud(ctx);
                 });
             }
-
-            private static void registerFtAction(String translationKey, int defaultKey, String itemName) {
-                KeyBinding key = new KeyBinding(translationKey, InputUtil.Type.KEYSYM, defaultKey, "category.mitya67");
-                KeyBindingHelper.registerKeyBinding(key);
-                FT_ACTIONS.add(new FtAction(key, itemName));
+            private static void registerFt(String k,int def,String item){
+                KeyBinding kb=new KeyBinding(k,InputUtil.Type.KEYSYM,def,"category.mitya67");
+                KeyBindingHelper.registerKeyBinding(kb);
+                FT_ACTIONS.add(new FtAction(kb,item));
             }
-
-            private static void useItem(MinecraftClient mc, String itemName) {
-                if (mc.player == null || mc.interactionManager == null) return;
-                String lower = itemName.toLowerCase();
-
-                for (int i = 0; i < mc.player.getInventory().main.size(); i++) {
-                    ItemStack stack = mc.player.getInventory().main.get(i);
-                    if (stack.isEmpty()) continue;
-                    if (stack.getName().getString().toLowerCase().contains(lower)) {
-                        int prev = mc.player.getInventory().selectedSlot;
-                        mc.player.getInventory().selectedSlot = i;
-                        mc.interactionManager.interactItem(mc.player, Hand.MAIN_HAND);
-                        mc.player.getInventory().selectedSlot = prev;
+            private static void useItem(MinecraftClient mc,String item){
+                if(mc.player==null||mc.interactionManager==null) return;
+                String low=item.toLowerCase();
+                for(int i=0;i<mc.player.getInventory().main.size();i++){
+                    ItemStack st=mc.player.getInventory().main.get(i);
+                    if(st.isEmpty()) continue;
+                    if(st.getName().getString().toLowerCase().contains(low)){
+                        int prev=mc.player.getInventory().selectedSlot;
+                        mc.player.getInventory().selectedSlot=i;
+                        mc.interactionManager.interactItem(mc.player,Hand.MAIN_HAND);
+                        mc.player.getInventory().selectedSlot=prev;
                         return;
                     }
                 }
@@ -364,424 +244,302 @@ jobs:
         }
 
         final class FtAction {
-            public final KeyBinding key;
-            public final String itemName;
-
-            FtAction(KeyBinding key, String itemName) {
-                this.key = key;
-                this.itemName = itemName;
-            }
+            public final KeyBinding key; public final String itemName;
+            FtAction(KeyBinding k,String i){key=k;itemName=i;}
         }
 
         final class Mitya67Screen extends Screen {
-            private String selectedCategory = "Combat";
-            private TextFieldWidget searchField;
-            private final List<ButtonWidget> moduleButtons = new ArrayList<>();
-
-            Mitya67Screen() {
-                super(Text.literal("mitya67"));
-            }
-
-            @Override
-            protected void init() {
-                int left = 20;
-                int top = 30;
-
-                addDrawableChild(ButtonWidget.builder(Text.literal("Combat"), btn -> {
-                    selectedCategory = "Combat";
-                    rebuild();
-                }).dimensions(left, top, 90, 20).build());
-
-                addDrawableChild(ButtonWidget.builder(Text.literal("Visual"), btn -> {
-                    selectedCategory = "Visual";
-                    rebuild();
-                }).dimensions(left, top + 24, 90, 20).build());
-
-                addDrawableChild(ButtonWidget.builder(Text.literal("FT Helper"), btn -> {
-                    selectedCategory = "FT Helper";
-                    rebuild();
-                }).dimensions(left, top + 48, 90, 20).build());
-
-                searchField = new TextFieldWidget(this.textRenderer, 140, 30, 200, 20, Text.literal("Search..."));
-                searchField.setChangedListener(s -> rebuild());
-                addDrawableChild(searchField);
-
+            private String category="Combat";
+            private TextFieldWidget search;
+            private final List<Card> cards=new ArrayList<>();
+            private int scroll=0;
+            Mitya67Screen(){super(Text.literal("mitya67"));}
+            @Override protected void init(){
+                this.clearChildren();
+                String[] cats={"Combat","Visual","FT Helper"};
+                int y=44;
+                for(String c:cats){
+                    ButtonWidget b=ButtonWidget.builder(Text.literal(c),btn->{category=c;scroll=0;rebuild();})
+                        .dimensions(14,y,90,20).build();
+                    addDrawableChild(b); y+=24;
+                }
+                search=new TextFieldWidget(this.textRenderer,130,26,200,20,Text.literal("Search..."));
+                search.setChangedListener(s->rebuild());
+                addDrawableChild(search);
                 rebuild();
             }
-
-            private void rebuild() {
-                for (ButtonWidget b : moduleButtons) {
-                    this.remove(b);
-                }
-                moduleButtons.clear();
-
-                if (!selectedCategory.equals("FT Helper")) {
-                    int y = 70;
-                    for (Module m : ModuleManager.MODULES) {
-                        if (!m.category.equals(selectedCategory)) continue;
-                        if (searchField != null && !searchField.getText().isEmpty()
-                                && !m.name.toLowerCase().contains(searchField.getText().toLowerCase())) continue;
-
-                        ButtonWidget button = ButtonWidget.builder(
-                                Text.literal(m.name + (m.enabled ? " [ON]" : " [OFF]")),
-                                btn -> {
-                                    m.toggle();
-                                    btn.setMessage(Text.literal(m.name + (m.enabled ? " [ON]" : " [OFF]")));
-                                }
-                        ).dimensions(140, y, 160, 20).build();
-                        addDrawableChild(button);
-                        moduleButtons.add(button);
-                        y += 24;
-                    }
+            private void rebuild(){
+                cards.clear();
+                if(category.equals("FT Helper")) return;
+                int x=130,y=54;
+                for(Module m:ModuleManager.MODULES){
+                    if(!m.category.equals(category)) continue;
+                    if(search!=null&&!search.getText().isEmpty()&&!m.name.toLowerCase().contains(search.getText().toLowerCase())) continue;
+                    cards.add(new Card(m,x,y)); y+=50;
+                    if(y+46>this.height-12){ y=54; x+=172; }
                 }
             }
-
-            @Override
-            public void render(DrawContext context, int mouseX, int mouseY, float delta) {
-                context.fill(0, 0, this.width, this.height, 0xCC000000);
-                context.fill(10, 20, 120, this.height - 20, 0xAA1E1E1E);
-                context.fill(130, 20, this.width - 10, this.height - 20, 0xAA1E1E1E);
-                context.drawTextWithShadow(this.textRenderer, Text.literal("mitya67"), 140, 50, 0xFFFFFF);
-
-                if (selectedCategory.equals("FT Helper")) {
-                    int y = 70;
-                    for (FtAction action : Mitya67Client.FT_ACTIONS) {
-                        String keyName = action.key.getBoundKeyLocalizedText().getString();
-                        context.drawTextWithShadow(this.textRenderer,
-                                Text.literal(action.itemName + " — [" + keyName + "]"),
-                                140, y, 0xFFFFFF);
-                        y += 18;
+            @Override public void render(DrawContext ctx,int mx,int my,float d){
+                ctx.fill(0,0,this.width,this.height,0xCC0A0A0A);
+                ctx.fill(10,20,112,this.height-20,0xCC141414);
+                ctx.drawBorder(10,20,102,this.height-40,0xFF2A2A2A);
+                ctx.drawTextWithShadow(this.textRenderer,Text.literal("mitya67"),16,26,0xFFFFFFFF);
+                ctx.drawTextWithShadow(this.textRenderer,Text.literal("1.1.0"),16,38,0xFF888888);
+                ctx.fill(118,20,this.width-10,this.height-20,0xCC101010);
+                ctx.drawBorder(118,20,this.width-128,this.height-40,0xFF2A2A2A);
+                if(category.equals("FT Helper")){
+                    int y=54;
+                    for(FtAction a:Mitya67Client.FT_ACTIONS){
+                        ctx.drawTextWithShadow(this.textRenderer,Text.literal(a.itemName+"  ["+a.key.getBoundKeyLocalizedText().getString()+"]"),130,y,0xFFFFFFFF);
+                        y+=18;
+                    }
+                } else {
+                    for(Card c:cards){
+                        boolean hov=mx>=c.x&&mx<=c.x+160&&my>=c.y&&my<=c.y+44;
+                        ctx.fill(c.x,c.y,c.x+160,c.y+44,hov?0xCC242424:0xCC1C1C1C);
+                        ctx.drawBorder(c.x,c.y,160,44,hov?0xFF444444:0xFF2E2E2E);
+                        ctx.drawTextWithShadow(this.textRenderer,Text.literal(c.m.name),c.x+8,c.y+6,0xFFFFFFFF);
+                        ctx.drawTextWithShadow(this.textRenderer,Text.literal(c.m.enabled?"Enabled":"Disabled"),c.x+8,c.y+20,c.m.enabled?0xFF44FF44:0xFF777777);
+                        ctx.drawTextWithShadow(this.textRenderer,Text.literal("☆"),c.x+140,c.y+6,0xFFFFD700);
+                        int sw=c.x+126,sh=c.y+26;
+                        ctx.fill(sw,sh,sw+24,sh+12,c.m.enabled?0xFF2ECC71:0xFF444444);
+                        ctx.fill(c.m.enabled?sw+14:sw+2,sh+2,c.m.enabled?sw+22:sw+10,sh+10,0xFFFFFFFF);
                     }
                 }
-
-                super.render(context, mouseX, mouseY, delta);
+                super.render(ctx,mx,my,d);
             }
-
-            @Override
-            public boolean shouldPause() { return false; }
+            @Override public boolean mouseClicked(double mx,double my,int btn){
+                if(category.equals("FT Helper")) return super.mouseClicked(mx,my,btn);
+                for(Card c:cards){
+                    if(mx>=c.x&&mx<=c.x+160&&my>=c.y&&my<=c.y+44){
+                        c.m.toggle(); return true;
+                    }
+                }
+                return super.mouseClicked(mx,my,btn);
+            }
+            @Override public boolean shouldPause(){return false;}
+        }
+        final class Card {
+            final Module m; final int x,y;
+            Card(Module m,int x,int y){this.m=m;this.x=x;this.y=y;}
         }
 
-        interface RenderableModule {
-            void renderWorld(net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext ctx);
-        }
-
-        interface HudModule {
-            void renderHud(DrawContext context);
-        }
+        interface RenderableModule { void renderWorld(net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext ctx); }
+        interface HudModule { void renderHud(DrawContext ctx); }
 
         final class ModuleManager {
-            public static final List<Module> MODULES = new ArrayList<>();
-
-            public static void init() {
-                MODULES.add(new KillAura());
-                MODULES.add(new Reach());
-                MODULES.add(new Velocity());
-                MODULES.add(new ESP());
-                MODULES.add(new TargetHud());
-                MODULES.add(new ArmorHud());
-                MODULES.add(new Crosshair());
-                MODULES.add(new BlockOverlay());
-                MODULES.add(new TriggerBot());
-                MODULES.add(new AimAssist());
+            public static final List<Module> MODULES=new ArrayList<>();
+            public static void init(){
+                MODULES.add(new KillAura()); MODULES.add(new Reach()); MODULES.add(Velocity.INSTANCE);
+                MODULES.add(new ESP()); MODULES.add(new TargetHUD()); MODULES.add(new ArmorHUD());
+                MODULES.add(new Crosshair()); MODULES.add(new BlockOverlay());
+                MODULES.add(new TriggerBot()); MODULES.add(new AimAssist());
+                MODULES.add(new TargetESP()); MODULES.add(new Fullbright()); MODULES.add(new Zoom());
             }
-
-            public static void onTick(MinecraftClient mc) {
-                for (Module m : MODULES) if (m.enabled) m.onTick(mc);
+            public static void onTick(MinecraftClient mc){
+                for(Module m:MODULES) if(m.enabled) m.onTick(mc);
             }
         }
 
         final class KillAura extends Module {
-            private static final double RANGE = 4.5;
-            private int cooldown;
-
-            KillAura() { super("KillAura", "Combat"); }
-
-            @Override
-            public void onTick(MinecraftClient mc) {
-                if (mc.player == null || mc.world == null || mc.interactionManager == null) return;
-                if (--cooldown > 0) return;
-
-                Box search = mc.player.getBoundingBox().expand(RANGE);
-                Entity target = null;
-                double best = RANGE * RANGE;
-
-                for (Entity e : mc.world.getOtherEntities(mc.player, search)) {
-                    if (!e.isAlive() || !(e instanceof LivingEntity)) continue;
-                    if (e instanceof PlayerEntity pe && pe.isCreative()) continue;
-                    double d = mc.player.squaredDistanceTo(e);
-                    if (d <= best) { best = d; target = e; }
+            private static final double R=4.5; private int cd;
+            KillAura(){super("KillAura","Combat");enabled=true;}
+            @Override public void onTick(MinecraftClient mc){
+                if(mc.player==null||mc.world==null||mc.interactionManager==null) return;
+                if(--cd>0) return;
+                Entity t=null; double best=R*R;
+                for(Entity e:mc.world.getOtherEntities(mc.player,mc.player.getBoundingBox().expand(R))){
+                    if(!e.isAlive()||!(e instanceof LivingEntity)) continue;
+                    if(e instanceof PlayerEntity p&&p.isCreative()) continue;
+                    double d=mc.player.squaredDistanceTo(e);
+                    if(d<=best){best=d;t=e;}
                 }
-
-                if (target != null) {
-                    mc.interactionManager.attackEntity(mc.player, target);
-                    mc.player.swingHand(Hand.MAIN_HAND);
-                    cooldown = 2;
-                }
+                if(t!=null){ mc.interactionManager.attackEntity(mc.player,t); mc.player.swingHand(Hand.MAIN_HAND); cd=2; }
             }
         }
 
         final class Reach extends Module {
-            private static final double BLOCK_DEFAULT = 4.5;
-            private static final double ENTITY_DEFAULT = 3.0;
-            private static final double BLOCK_REACH = 6.0;
-            private static final double ENTITY_REACH = 6.0;
-
-            Reach() { super("Reach", "Combat"); }
-
-            @Override
-            public void onTick(MinecraftClient mc) {
-                if (mc.player == null) return;
-                EntityAttributeInstance b = mc.player.getAttributeInstance(EntityAttributes.BLOCK_INTERACTION_RANGE);
-                EntityAttributeInstance e = mc.player.getAttributeInstance(EntityAttributes.ENTITY_INTERACTION_RANGE);
-                if (b != null) b.setBaseValue(enabled ? BLOCK_REACH : BLOCK_DEFAULT);
-                if (e != null) e.setBaseValue(enabled ? ENTITY_REACH : ENTITY_DEFAULT);
+            Reach(){super("Reach","Combat");enabled=true;}
+            @Override public void onTick(MinecraftClient mc){
+                if(mc.player==null) return;
+                EntityAttributeInstance b=mc.player.getAttributeInstance(EntityAttributes.BLOCK_INTERACTION_RANGE);
+                EntityAttributeInstance e=mc.player.getAttributeInstance(EntityAttributes.ENTITY_INTERACTION_RANGE);
+                if(b!=null) b.setBaseValue(6.0); if(e!=null) e.setBaseValue(6.0);
             }
         }
 
         final class ESP extends Module implements RenderableModule {
-            ESP() { super("ESP", "Visual"); }
-
-            @Override
-            public void renderWorld(net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext ctx) {
-                MinecraftClient mc = MinecraftClient.getInstance();
-                if (mc.world == null || mc.player == null) return;
-
-                MatrixStack matrices = ctx.matrixStack();
-                VertexConsumerProvider.Immediate consumers = mc.getBufferBuilders().getEntityVertexConsumers();
-
-                for (Entity e : mc.world.getEntities()) {
-                    if (e == mc.player || !(e instanceof LivingEntity le)) continue;
-                    Box b = le.getBoundingBox();
-                    VertexRendering.drawBox(matrices, consumers.getBuffer(RenderLayer.getLines()),
-                            b, 1f, 0f, 0f, 1f);
+            ESP(){super("ESP","Visual");enabled=true;}
+            @Override public void renderWorld(net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext ctx){
+                MinecraftClient mc=MinecraftClient.getInstance();
+                if(mc.world==null||mc.player==null) return;
+                VertexConsumerProvider.Immediate cons=mc.getBufferBuilders().getEntityVertexConsumers();
+                for(Entity e:mc.world.getEntities()){
+                    if(e==mc.player||!(e instanceof LivingEntity le)) continue;
+                    VertexRendering.drawBox(ctx.matrixStack(),cons.getBuffer(RenderLayer.getLines()),le.getBoundingBox(),1f,0f,0f,1f);
                 }
-                consumers.draw();
+                cons.draw();
             }
         }
 
-        final class TargetHud extends Module implements HudModule {
-            TargetHud() { super("TargetHUD", "Visual"); }
-
-            @Override
-            public void renderHud(DrawContext context) {
-                MinecraftClient mc = MinecraftClient.getInstance();
-                if (mc.player == null || mc.world == null) return;
-
-                Entity target = null;
-                double best = 6.0 * 6.0;
-                for (Entity e : mc.world.getEntities()) {
-                    if (e == mc.player || !(e instanceof PlayerEntity pe) || !pe.isAlive()) continue;
-                    double d = mc.player.squaredDistanceTo(e);
-                    if (d <= best) { best = d; target = e; }
+        final class TargetESP extends Module implements RenderableModule {
+            TargetESP(){super("TargetESP","Visual");enabled=true;}
+            @Override public void renderWorld(net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext ctx){
+                MinecraftClient mc=MinecraftClient.getInstance();
+                if(mc.world==null||mc.player==null) return;
+                Entity t=null; double best=6*6;
+                for(Entity e:mc.world.getEntities()){
+                    if(e==mc.player||!(e instanceof LivingEntity)) continue;
+                    double d=mc.player.squaredDistanceTo(e);
+                    if(d<=best){best=d;t=e;}
                 }
-                if (target == null) return;
-
-                LivingEntity le = (LivingEntity) target;
-                int x = 10;
-                int y = 10;
-                context.fill(x - 2, y - 2, x + 150, y + 38, 0x90000000);
-                context.drawTextWithShadow(mc.textRenderer, le.getName(), x, y, 0xFFFFFF);
-                context.drawTextWithShadow(mc.textRenderer,
-                        Text.literal(String.format("HP: %.1f  Dist: %.1f",
-                                le.getHealth(), mc.player.distanceTo(le))),
-                        x, y + 14, 0xAAAAAA);
+                if(t==null) return;
+                VertexRendering.drawBox(ctx.matrixStack(),mc.getBufferBuilders().getEntityVertexConsumers().getBuffer(RenderLayer.getLines()),t.getBoundingBox(),0.2f,0.8f,1f,1f);
             }
         }
 
-        final class ArmorHud extends Module implements HudModule {
-            ArmorHud() { super("ArmorHUD", "Visual"); }
+        final class TargetHUD extends Module implements HudModule {
+            TargetHUD(){super("TargetHUD","Visual");enabled=true;}
+            @Override public void renderHud(DrawContext ctx){
+                MinecraftClient mc=MinecraftClient.getInstance();
+                if(mc.player==null||mc.world==null) return;
+                Entity t=null; double best=6*6;
+                for(Entity e:mc.world.getEntities()){
+                    if(e==mc.player||!(e instanceof PlayerEntity p)||!p.isAlive()) continue;
+                    double d=mc.player.squaredDistanceTo(e);
+                    if(d<=best){best=d;t=e;}
+                }
+                if(t==null) return;
+                LivingEntity le=(LivingEntity)t;
+                int x=10,y=10;
+                ctx.fill(x-2,y-2,x+150,y+38,0x90000000);
+                ctx.drawBorder(x-2,y-2,152,40,0xFF00FFAA);
+                ctx.drawTextWithShadow(mc.textRenderer,le.getName(),x,y,0xFFFFFFFF);
+                ctx.drawTextWithShadow(mc.textRenderer,Text.literal(String.format("HP %.1f  Dist %.1f",le.getHealth(),mc.player.distanceTo(le))),x,y+14,0xFFAAAAAA);
+            }
+        }
 
-            @Override
-            public void renderHud(DrawContext context) {
-                MinecraftClient mc = MinecraftClient.getInstance();
-                if (mc.player == null) return;
-                int y = 10;
-                int x = 10;
-                for (var stack : mc.player.getArmorItems()) {
-                    if (stack.isEmpty()) continue;
-                    context.drawItem(stack, x, y);
-                    context.drawStackOverlay(mc.textRenderer, stack, x, y);
-                    x += 20;
+        final class ArmorHUD extends Module implements HudModule {
+            ArmorHUD(){super("ArmorHUD","Visual");enabled=true;}
+            @Override public void renderHud(DrawContext ctx){
+                MinecraftClient mc=MinecraftClient.getInstance();
+                if(mc.player==null) return;
+                int x=10,y=60;
+                for(ItemStack st:mc.player.getArmorItems()){
+                    if(st.isEmpty()) continue;
+                    ctx.drawItem(st,x,y);
+                    ctx.drawStackOverlay(mc.textRenderer,st,x,y);
+                    x+=20;
                 }
             }
         }
 
         final class Crosshair extends Module implements HudModule {
-            Crosshair() { super("Crosshair", "Visual"); }
-
-            @Override
-            public void renderHud(DrawContext context) {
-                MinecraftClient mc = MinecraftClient.getInstance();
-                if (mc.player == null) return;
-                int cx = mc.getWindow().getScaledWidth() / 2;
-                int cy = mc.getWindow().getScaledHeight() / 2;
-                context.fill(cx - 6, cy, cx + 6, cy + 1, 0xFFFFFFFF);
-                context.fill(cx, cy - 6, cx + 1, cy + 6, 0xFFFFFFFF);
+            Crosshair(){super("Crosshair","Visual");enabled=true;}
+            @Override public void renderHud(DrawContext ctx){
+                MinecraftClient mc=MinecraftClient.getInstance();
+                if(mc.player==null) return;
+                int cx=mc.getWindow().getScaledWidth()/2,cy=mc.getWindow().getScaledHeight()/2;
+                ctx.fill(cx-6,cy,cx+6,cy+1,0xFFFFFFFF);
+                ctx.fill(cx,cy-6,cx+1,cy+6,0xFFFFFFFF);
             }
         }
 
         final class BlockOverlay extends Module implements RenderableModule {
-            BlockOverlay() { super("BlockOverlay", "Visual"); }
-
-            @Override
-            public void renderWorld(net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext ctx) {
-                MinecraftClient mc = MinecraftClient.getInstance();
-                if (mc.player == null || mc.world == null) return;
-                var hit = mc.crosshairTarget;
-                if (hit instanceof net.minecraft.util.hit.BlockHitResult blockHit) {
-                    Box box = new Box(blockHit.getBlockPos());
-                    VertexRendering.drawBox(ctx.matrixStack(),
-                            mc.getBufferBuilders().getEntityVertexConsumers().getBuffer(RenderLayer.getLines()),
-                            box, 0.2f, 0.8f, 1f, 0.6f);
+            BlockOverlay(){super("BlockOverlay","Visual");enabled=true;}
+            @Override public void renderWorld(net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext ctx){
+                MinecraftClient mc=MinecraftClient.getInstance();
+                if(mc.player==null||mc.world==null) return;
+                if(mc.crosshairTarget instanceof net.minecraft.util.hit.BlockHitResult br){
+                    VertexRendering.drawBox(ctx.matrixStack(),mc.getBufferBuilders().getEntityVertexConsumers().getBuffer(RenderLayer.getLines()),new Box(br.getBlockPos()),0.2f,0.8f,1f,0.8f);
                 }
+            }
+        }
+
+        final class Fullbright extends Module {
+            Fullbright(){super("Fullbright","Visual");enabled=true;}
+            @Override public void onTick(MinecraftClient mc){
+                if(mc.options!=null) mc.options.getGamma().setValue(10.0);
+            }
+        }
+
+        final class Zoom extends Module {
+            Zoom(){super("Zoom","Visual");enabled=true;}
+            @Override public void onTick(MinecraftClient mc){
+                if(mc.options!=null) mc.options.getFov().setValue(30);
             }
         }
 
         final class TriggerBot extends Module {
-            TriggerBot() { super("TriggerBot", "Combat"); }
-
-            @Override
-            public void onTick(MinecraftClient mc) {
-                if (mc.player == null || mc.world == null || mc.interactionManager == null) return;
-                if (!Mitya67Client.TRIGGER_KEY.isPressed()) return;
-
-                Entity target = null;
-                double best = 4.0 * 4.0;
-                for (Entity e : mc.world.getEntities()) {
-                    if (e == mc.player || !(e instanceof LivingEntity le) || !le.isAlive()) continue;
-                    Vec3d p = mc.player.getPos();
-                    Vec3d tp = e.getPos();
-                    if (Mitya67Client.checkRange(tp.x - p.x, tp.y - p.y, tp.z - p.z, 4.0)
-                            && mc.player.canSee(e)) {
-                        double d = mc.player.squaredDistanceTo(e);
-                        if (d <= best) { best = d; target = e; }
-                    }
+            private int cd;
+            TriggerBot(){super("TriggerBot","Combat");enabled=true;}
+            @Override public void onTick(MinecraftClient mc){
+                if(mc.player==null||mc.world==null||mc.interactionManager==null) return;
+                if(--cd>0) return;
+                Entity t=null; double best=4*4;
+                for(Entity e:mc.world.getEntities()){
+                    if(e==mc.player||!(e instanceof LivingEntity le)||!le.isAlive()) continue;
+                    if(mc.player.canSee(e)&&mc.player.squaredDistanceTo(e)<=best){best=mc.player.squaredDistanceTo(e);t=e;}
                 }
-                if (target != null) {
-                    mc.interactionManager.attackEntity(mc.player, target);
-                    mc.player.swingHand(Hand.MAIN_HAND);
-                }
+                if(t!=null){ mc.interactionManager.attackEntity(mc.player,t); mc.player.swingHand(Hand.MAIN_HAND); cd=2; }
             }
         }
 
         final class AimAssist extends Module {
-            AimAssist() { super("AimAssist", "Combat"); }
-
-            @Override
-            public void onTick(MinecraftClient mc) {
-                if (mc.player == null || mc.world == null) return;
-                if (!Mitya67Client.AIM_KEY.isPressed()) return;
-
-                Entity target = null;
-                double best = 6.0 * 6.0;
-                for (Entity e : mc.world.getEntities()) {
-                    if (e == mc.player || !(e instanceof LivingEntity le) || !le.isAlive()) continue;
-                    double d = mc.player.squaredDistanceTo(e);
-                    if (d <= best && mc.player.canSee(e)) { best = d; target = e; }
+            AimAssist(){super("AimAssist","Combat");enabled=true;}
+            @Override public void onTick(MinecraftClient mc){
+                if(mc.player==null||mc.world==null) return;
+                Entity t=null; double best=6*6;
+                for(Entity e:mc.world.getEntities()){
+                    if(e==mc.player||!(e instanceof LivingEntity le)||!le.isAlive()) continue;
+                    if(mc.player.canSee(e)&&mc.player.squaredDistanceTo(e)<=best){best=mc.player.squaredDistanceTo(e);t=e;}
                 }
-                if (target == null) return;
-
-                Vec3d eye = mc.player.getEyePos();
-                Vec3d targetPos = target.getBoundingBox().getCenter();
-                double dx = targetPos.x - eye.x;
-                double dy = targetPos.y - eye.y;
-                double dz = targetPos.z - eye.z;
-                double dist = Math.sqrt(dx * dx + dz * dz);
-
-                double yaw = Math.toDegrees(Math.atan2(-dx, dz));
-                double pitch = -Math.toDegrees(Math.atan2(dy, dist));
-
-                double strength = 0.15;
-                mc.player.setYaw((float) Mitya67Client.smoothYaw(mc.player.getYaw(), yaw, strength));
-                mc.player.setPitch((float) Mitya67Client.aimStep(mc.player.getPitch(), pitch, strength));
+                if(t==null) return;
+                Vec3d eye=mc.player.getEyePos(),tp=t.getBoundingBox().getCenter();
+                double dx=tp.x-eye.x,dy=tp.y-eye.y,dz=tp.z-eye.z,dist=Math.sqrt(dx*dx+dz*dz);
+                double yaw=Math.toDegrees(Math.atan2(-dx,dz)),pitch=-Math.toDegrees(Math.atan2(dy,dist));
+                mc.player.setYaw((float)Mitya67Client.smoothYaw(mc.player.getYaw(),yaw,0.25));
+                mc.player.setPitch((float)Mitya67Client.aimStep(mc.player.getPitch(),pitch,0.25));
             }
         }
 
         final class SelfDestruct {
-            private static boolean destroyed = false;
-
-            private SelfDestruct() {}
-
-            static void trigger(MinecraftClient mc) {
-                if (destroyed) return;
-                destroyed = true;
-
-                for (Module m : ModuleManager.MODULES) m.enabled = false;
-
-                FabricLoader.getInstance().getModContainer("mitya67").ifPresent(c -> {
-                    for (Path p : c.getOrigin().getPaths()) {
-                        try {
-                            Files.deleteIfExists(p);
-                        } catch (IOException ex) {
-                            p.toFile().deleteOnExit();
-                            scheduleDelete(p);
-                        }
+            private static boolean destroyed=false;
+            private SelfDestruct(){}
+            static void trigger(MinecraftClient mc){
+                if(destroyed) return; destroyed=true;
+                for(Module m:ModuleManager.MODULES) m.enabled=false;
+                FabricLoader.getInstance().getModContainer("mitya67").ifPresent(c->{
+                    for(Path p:c.getOrigin().getPaths()){
+                        try{Files.deleteIfExists(p);}catch(IOException ex){p.toFile().deleteOnExit();}
                     }
                 });
-
-                hideFromLoader();
-                wipeLogs(mc);
+                hide();
+                wipe(mc);
             }
-
-            private static void scheduleDelete(Path p) {
-                try {
-                    String os = System.getProperty("os.name").toLowerCase();
-                    if (os.contains("win")) {
-                        new ProcessBuilder("cmd", "/c",
-                                "timeout /t 3 /nobreak > nul & del /f /q \"" + p + "\"").start();
-                    } else {
-                        new ProcessBuilder("sh", "-c",
-                                "sleep 3 && rm -f '" + p.toString().replace("'", "'\\''") + "'").start();
-                    }
-                } catch (IOException ignored) {}
-            }
-
-            private static void hideFromLoader() {
-                try {
-                    Class<?> impl = Class.forName("net.fabricmc.loader.impl.FabricLoaderImpl");
-                    Field instField = impl.getDeclaredField("INSTANCE");
-                    instField.setAccessible(true);
-                    Object inst = instField.get(null);
-
-                    boolean removed = false;
-                    try {
-                        Field modMapField = impl.getDeclaredField("modMap");
-                        modMapField.setAccessible(true);
-                        Object modMap = modMapField.get(inst);
-                        if (modMap instanceof Map) {
-                            ((Map<?, ?>) modMap).remove("mitya67");
-                            removed = true;
-                        }
-                    } catch (NoSuchFieldException ignored) {}
-
-                    if (!removed) {
-                        for (Field f : impl.getDeclaredFields()) {
-                            if (f.getType() == Map.class) {
-                                f.setAccessible(true);
-                                Object m = f.get(inst);
-                                if (m instanceof Map) ((Map<?, ?>) m).remove("mitya67");
-                            }
+            private static void hide(){
+                try{
+                    Class<?> impl=Class.forName("net.fabricmc.loader.impl.FabricLoaderImpl");
+                    Field instF=impl.getDeclaredField("INSTANCE"); instF.setAccessible(true); Object inst=instF.get(null);
+                    for(Field f:impl.getDeclaredFields()){
+                        if(f.getType()==Map.class){
+                            f.setAccessible(true); Object map=f.get(inst);
+                            if(map instanceof Map<?,?> m) ((Map<?,?>)m).remove("mitya67");
                         }
                     }
-                } catch (Throwable ignored) {}
+                }catch(Throwable ignored){}
             }
-
-            private static void wipeLogs(MinecraftClient mc) {
-                Path run = mc.runDirectory.toPath();
-                for (String sub : new String[]{"logs", "crash-reports"}) {
-                    Path dir = run.resolve(sub);
-                    if (!Files.exists(dir)) continue;
-                    try (Stream<Path> s = Files.list(dir)) {
-                        s.filter(Files::isRegularFile).forEach(f -> {
-                            try { Files.deleteIfExists(f); } catch (IOException ignored) {}
-                        });
-                    } catch (IOException ignored) {}
+            private static void wipe(MinecraftClient mc){
+                Path run=mc.runDirectory.toPath();
+                for(String sub:new String[]{"logs","crash-reports"}){
+                    Path dir=run.resolve(sub); if(!Files.exists(dir)) continue;
+                    try(Stream<Path> s=Files.list(dir)){ s.filter(Files::isRegularFile).forEach(f->{try{Files.deleteIfExists(f);}catch(IOException ignored){}}); }
+                    catch(IOException ignored){}
                 }
             }
         }
       VELOCITY_MIXIN_JAVA: |
         package dev.mitya67.mixin;
-
         import dev.mitya67.client.Velocity;
         import net.minecraft.client.MinecraftClient;
         import net.minecraft.client.network.ClientPlayNetworkHandler;
@@ -790,60 +548,45 @@ jobs:
         import org.spongepowered.asm.mixin.injection.At;
         import org.spongepowered.asm.mixin.injection.Inject;
         import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-
         @Mixin(ClientPlayNetworkHandler.class)
         public abstract class VelocityMixin {
-            @Inject(method = "onEntityVelocityUpdate", at = @At("TAIL"))
-            private void mitya67$velocity(EntityVelocityUpdateS2CPacket packet, CallbackInfo ci) {
-                if (Velocity.INSTANCE == null || !Velocity.INSTANCE.enabled) return;
-                MinecraftClient mc = MinecraftClient.getInstance();
-                if (mc.player == null || packet.getEntityId() != mc.player.getId()) return;
-                mc.player.setVelocity(
-                        mc.player.getVelocity().x * Velocity.HORIZONTAL,
-                        mc.player.getVelocity().y * Velocity.VERTICAL,
-                        mc.player.getVelocity().z * Velocity.HORIZONTAL);
+            @Inject(method="onEntityVelocityUpdate",at=@At("TAIL"))
+            private void mitya67$vel(EntityVelocityUpdateS2CPacket p,CallbackInfo ci){
+                if(Velocity.INSTANCE==null||!Velocity.INSTANCE.enabled) return;
+                MinecraftClient mc=MinecraftClient.getInstance();
+                if(mc.player==null||p.getEntityId()!=mc.player.getId()) return;
+                mc.player.setVelocity(mc.player.getVelocity().x*Velocity.H,mc.player.getVelocity().y*Velocity.V,mc.player.getVelocity().z*Velocity.H);
             }
         }
-
     steps:
       - uses: actions/checkout@v4
-
       - name: Set up JDK 21
         uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 21
-
+        with: { distribution: temurin, java-version: 21 }
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: x86_64-pc-windows-gnu
-
-      - name: Install mingw linker
+        with: { targets: x86_64-pc-windows-gnu }
+      - name: Install mingw
         run: sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-x86-64
-
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: 8.12
-
-      - name: Create project files
+        with: { gradle-version: 8.12 }
+      - name: Create files
         run: |
           mkdir -p src/main/java/dev/mitya67/client src/main/java/dev/mitya67/mixin src/main/resources/assets/mitya67/lang rust-opt/src
-          python3 -c 'import os, pathlib; pathlib.Path("settings.gradle").write_text(os.environ["SETTINGS_GRADLE"])'
-          python3 -c 'import os, pathlib; pathlib.Path("build.gradle").write_text(os.environ["BUILD_GRADLE"])'
-          python3 -c 'import os, pathlib; pathlib.Path("gradle.properties").write_text(os.environ["GRADLE_PROPERTIES"])'
-          python3 -c 'import os, pathlib; pathlib.Path("src/main/resources/fabric.mod.json").write_text(os.environ["FABRIC_MOD_JSON"])'
-          python3 -c 'import os, pathlib; pathlib.Path("src/main/resources/mitya67.mixins.json").write_text(os.environ["MIXINS_JSON"])'
-          python3 -c 'import os, pathlib; pathlib.Path("src/main/resources/assets/mitya67/lang/en_us.json").write_text(os.environ["EN_US_JSON"])'
-          python3 -c 'import os, pathlib; pathlib.Path("rust-opt/Cargo.toml").write_text(os.environ["CARGO_TOML"])'
-          python3 -c 'import os, pathlib; pathlib.Path("rust-opt/src/lib.rs").write_text(os.environ["RUST_LIB"])'
-          python3 -c 'import os, pathlib; pathlib.Path("src/main/java/dev/mitya67/client/Module.java").write_text(os.environ["MODULE_JAVA"])'
-          python3 -c 'import os, pathlib; pathlib.Path("src/main/java/dev/mitya67/client/Velocity.java").write_text(os.environ["VELOCITY_JAVA"])'
-          python3 -c 'import os, pathlib; pathlib.Path("src/main/java/dev/mitya67/client/Mitya67Client.java").write_text(os.environ["CLIENT_JAVA"])'
-          python3 -c 'import os, pathlib; pathlib.Path("src/main/java/dev/mitya67/mixin/VelocityMixin.java").write_text(os.environ["VELOCITY_MIXIN_JAVA"])'
-
-      - name: Build Rust native optimization
+          python3 -c 'import os,pathlib;pathlib.Path("settings.gradle").write_text(os.environ["SETTINGS_GRADLE"])'
+          python3 -c 'import os,pathlib;pathlib.Path("build.gradle").write_text(os.environ["BUILD_GRADLE"])'
+          python3 -c 'import os,pathlib;pathlib.Path("gradle.properties").write_text(os.environ["GRADLE_PROPERTIES"])'
+          python3 -c 'import os,pathlib;pathlib.Path("src/main/resources/fabric.mod.json").write_text(os.environ["FABRIC_MOD_JSON"])'
+          python3 -c 'import os,pathlib;pathlib.Path("src/main/resources/mitya67.mixins.json").write_text(os.environ["MIXINS_JSON"])'
+          python3 -c 'import os,pathlib;pathlib.Path("src/main/resources/assets/mitya67/lang/en_us.json").write_text(os.environ["EN_US_JSON"])'
+          python3 -c 'import os,pathlib;pathlib.Path("rust-opt/Cargo.toml").write_text(os.environ["CARGO_TOML"])'
+          python3 -c 'import os,pathlib;pathlib.Path("rust-opt/src/lib.rs").write_text(os.environ["RUST_LIB"])'
+          python3 -c 'import os,pathlib;pathlib.Path("src/main/java/dev/mitya67/client/Module.java").write_text(os.environ["MODULE_JAVA"])'
+          python3 -c 'import os,pathlib;pathlib.Path("src/main/java/dev/mitya67/client/Velocity.java").write_text(os.environ["VELOCITY_JAVA"])'
+          python3 -c 'import os,pathlib;pathlib.Path("src/main/java/dev/mitya67/client/Mitya67Client.java").write_text(os.environ["CLIENT_JAVA"])'
+          python3 -c 'import os,pathlib;pathlib.Path("src/main/java/dev/mitya67/mixin/VelocityMixin.java").write_text(os.environ["VELOCITY_MIXIN_JAVA"])'
+      - name: Build Rust
         run: |
           cd rust-opt
           cargo build --release
@@ -851,12 +594,8 @@ jobs:
           mkdir -p ../src/main/resources/native
           cp target/release/libmitya67_opt.so ../src/main/resources/native/libmitya67_opt.so
           cp target/x86_64-pc-windows-gnu/release/mitya67_opt.dll ../src/main/resources/native/mitya67_opt.dll
-
-      - name: Build with Gradle
+      - name: Build Gradle
         run: gradle build --no-daemon
-
-      - name: Upload JAR
+      - name: Upload
         uses: actions/upload-artifact@v4
-        with:
-          name: mitya67-jar
-          path: build/libs/*.jar
+        with: { name: mitya67-jar, path: build/libs/*.jar }
