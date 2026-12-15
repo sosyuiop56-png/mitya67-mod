@@ -17,8 +17,17 @@ jobs:
             }
         }
       BUILD_GRADLE: |
+        buildscript {
+            repositories {
+                mavenCentral()
+            }
+            dependencies {
+                classpath 'com.google.code.gson:gson:2.11.0'
+            }
+        }
+
         plugins {
-            id 'fabric-loom' version '1.9-SNAPSHOT'
+            id 'fabric-loom' version '1.9.2'
             id 'java'
         }
 
