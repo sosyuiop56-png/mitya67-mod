@@ -64,7 +64,7 @@ jobs:
           "version": "1.0.0",
           "name": "mitya67",
           "environment": "client",
-          "entrypoints": { "client": ["dev.mitya67.Mitya67Client"] },
+          "entrypoints": { "client": ["dev.mitya67.client.Mitya67Client"] },
           "mixins": ["mitya67.mixins.json"],
           "depends": {
             "fabricloader": ">=0.16.9",
@@ -75,7 +75,7 @@ jobs:
       MIXINS_JSON: |
         {
           "required": true,
-          "package": "dev.mitya67",
+          "package": "dev.mitya67.mixin",
           "compatibilityLevel": "JAVA_21",
           "client": ["VelocityMixin"],
           "injectors": { "defaultRequire": 1 }
@@ -90,7 +90,7 @@ jobs:
           "gui.mitya67.title": "mitya67"
         }
       CLIENT_JAVA: |
-        package dev.mitya67;
+        package dev.mitya67.client;
 
         import net.fabricmc.api.ClientModInitializer;
         import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -293,7 +293,7 @@ jobs:
             }
         }
 
-        final class Velocity extends Module {
+        public final class Velocity extends Module {
             public static final double HORIZONTAL = 0.0;
             public static final double VERTICAL = 0.0;
             public static Velocity INSTANCE;
@@ -541,8 +541,9 @@ jobs:
             }
         }
       VELOCITY_MIXIN_JAVA: |
-        package dev.mitya67;
+        package dev.mitya67.mixin;
 
+        import dev.mitya67.client.Velocity;
         import net.minecraft.client.MinecraftClient;
         import net.minecraft.client.network.ClientPlayNetworkHandler;
         import net.minecraft.network.packet.s2c.play.EntityVelocityUpdateS2CPacket;
@@ -581,15 +582,15 @@ jobs:
 
       - name: Create project files
         run: |
-          mkdir -p src/main/java/dev/mitya67 src/main/resources/assets/mitya67/lang
+          mkdir -p src/main/java/dev/mitya67/client src/main/java/dev/mitya67/mixin src/main/resources/assets/mitya67/lang
           python3 -c 'import os, pathlib; pathlib.Path("settings.gradle").write_text(os.environ["SETTINGS_GRADLE"])'
           python3 -c 'import os, pathlib; pathlib.Path("build.gradle").write_text(os.environ["BUILD_GRADLE"])'
           python3 -c 'import os, pathlib; pathlib.Path("gradle.properties").write_text(os.environ["GRADLE_PROPERTIES"])'
           python3 -c 'import os, pathlib; pathlib.Path("src/main/resources/fabric.mod.json").write_text(os.environ["FABRIC_MOD_JSON"])'
           python3 -c 'import os, pathlib; pathlib.Path("src/main/resources/mitya67.mixins.json").write_text(os.environ["MIXINS_JSON"])'
           python3 -c 'import os, pathlib; pathlib.Path("src/main/resources/assets/mitya67/lang/en_us.json").write_text(os.environ["EN_US_JSON"])'
-          python3 -c 'import os, pathlib; pathlib.Path("src/main/java/dev/mitya67/Mitya67Client.java").write_text(os.environ["CLIENT_JAVA"])'
-          python3 -c 'import os, pathlib; pathlib.Path("src/main/java/dev/mitya67/VelocityMixin.java").write_text(os.environ["VELOCITY_MIXIN_JAVA"])'
+          python3 -c 'import os, pathlib; pathlib.Path("src/main/java/dev/mitya67/client/Mitya67Client.java").write_text(os.environ["CLIENT_JAVA"])'
+          python3 -c 'import os, pathlib; pathlib.Path("src/main/java/dev/mitya67/mixin/VelocityMixin.java").write_text(os.environ["VELOCITY_MIXIN_JAVA"])'
 
       - name: Build with Gradle
         run: gradle build --no-daemon
@@ -599,4 +600,3 @@ jobs:
         with:
           name: mitya67-jar
           path: build/libs/*.jar
-          
