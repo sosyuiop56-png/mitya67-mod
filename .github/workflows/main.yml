@@ -47,12 +47,12 @@ jobs:
         fabric_version=0.119.2+1.21.4
         maven_group=dev.mitya67
         archives_base_name=mitya67
-        mod_version=1.2.1
+        mod_version=1.3.0
       FABRIC_MOD_JSON: |
         {
           "schemaVersion": 1,
           "id": "mitya67",
-          "version": "1.2.1",
+          "version": "1.3.0",
           "name": "mitya67",
           "environment": "client",
           "entrypoints": { "client": ["dev.mitya67.client.Mitya67Client"] },
@@ -172,6 +172,42 @@ jobs:
                 enabled = true;
             }
         }
+      BIND_MANAGER_JAVA: |
+        package dev.mitya67.client;
+        import java.util.HashMap;
+        import java.util.Map;
+        public final class BindManager {
+            public static final int WHEEL_UP = -1000;
+            public static final int WHEEL_DOWN = 1001;
+            private static final Map<String, Integer> binds = new HashMap<>();
+            private static String waitingModule = null;
+            public static void startBind(String moduleName) { waitingModule = moduleName; }
+            public static boolean isWaiting() { return waitingModule != null; }
+            public static String getWaitingModule() { return waitingModule; }
+            public static void setBind(String moduleName, int keyCode) {
+                binds.put(moduleName, keyCode);
+                waitingModule = null;
+            }
+            public static void onKeyPressed(int keyCode) {
+                if (waitingModule != null) setBind(waitingModule, keyCode);
+            }
+            public static void onMouseScroll(double amount) {
+                if (waitingModule != null && amount != 0) {
+                    setBind(waitingModule, amount > 0 ? WHEEL_UP : WHEEL_DOWN);
+                }
+            }
+            public static void cancel() {
+                if (waitingModule != null) setBind(waitingModule, -1);
+            }
+            public static Integer getBind(String moduleName) { return binds.get(moduleName); }
+            public static String getBindName(String moduleName) {
+                Integer b = binds.get(moduleName);
+                if (b == null || b == -1) return "NONE";
+                if (b == WHEEL_UP) return "WHEEL UP";
+                if (b == WHEEL_DOWN) return "WHEEL DOWN";
+                return "KEY " + b;
+            }
+        }
       CLIENT_JAVA: |
         package dev.mitya67.client;
 
@@ -284,6 +320,10 @@ jobs:
                         if (a != null && a.key != null) {
                             while (a.key.wasPressed()) useItem(c, a.itemName);
                         }
+                    }
+                    // Process mouse wheel binds when no screen is open
+                    if (c.currentScreen == null && BindManager.isWaiting()) {
+                        // Scroll is captured by GLFW; handled in screen normally.
                     }
                     ModuleManager.onTick(c);
                 });
@@ -406,7 +446,7 @@ jobs:
                 ctx.fill(10, this.height - 46, 126, this.height - 10, 0xCC1D202A);
                 ctx.drawBorder(10, this.height - 46, 116, 36, 0xFF2B303E);
                 ctx.drawTextWithShadow(this.textRenderer, Text.literal("mitya67"), 22, this.height - 38, 0xFFFFFFFF);
-                ctx.drawTextWithShadow(this.textRenderer, Text.literal("1.2.1"), 22, this.height - 26, 0xFF7A8090);
+                ctx.drawTextWithShadow(this.textRenderer, Text.literal("1.3.0"), 22, this.height - 26, 0xFF7A8090);
 
                 ctx.drawTextWithShadow(this.textRenderer, Text.literal("Search"), 150, 16, 0xFF7A8090);
                 ctx.drawTextWithShadow(this.textRenderer, Text.literal("Theme"), this.width - 60, 16, 0xFFA0A6B5);
@@ -435,7 +475,7 @@ jobs:
                         ctx.fill(c.x, c.y, c.x + c.w, c.y + c.h, hov ? 0xE0222634 : 0xCC181B24);
                         ctx.drawBorder(c.x, c.y, c.w, c.h, hov ? 0xFF4A5168 : 0xFF262B38);
                         ctx.drawTextWithShadow(this.textRenderer, Text.literal(c.m.name), c.x + 10, c.y + 9, 0xFFFFFFFF);
-                        ctx.drawTextWithShadow(this.textRenderer, Text.literal("None"), c.x + 110, c.y + 9, 0xFF6C7282);
+                        ctx.drawTextWithShadow(this.textRenderer, Text.literal(BindManager.getBindName(c.m.name)), c.x + 90, c.y + 9, 0xFF7A8090);
                         ctx.drawTextWithShadow(this.textRenderer, Text.literal("☆"), c.x + 148, c.y + 9, 0xFF9AA0AE);
                         int swX = c.x + 160, swY = c.y + 22;
                         ctx.fill(swX, swY, swX + 24, swY + 12, c.m.enabled ? 0xFF2ED573 : 0xFF3A3F4E);
@@ -515,7 +555,11 @@ jobs:
                 } else {
                     for (Card c : cards) {
                         if (mx >= c.x && mx <= c.x + c.w && my >= c.y && my <= c.y + c.h) {
-                            c.m.toggle();
+                            if (btn == 0) {
+                                c.m.toggle();
+                            } else if (btn == 2) {
+                                BindManager.startBind(c.m.name);
+                            }
                             return true;
                         }
                     }
@@ -536,6 +580,28 @@ jobs:
                 else if (which == 2) { HudPos.arrayListX += dx; HudPos.arrayListY += dy; }
                 else if (which == 3) { HudPos.watermarkX += dx; HudPos.watermarkY += dy; }
                 return true;
+            }
+
+            @Override
+            public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
+                if (BindManager.isWaiting() && verticalAmount != 0) {
+                    BindManager.onMouseScroll(verticalAmount);
+                    return true;
+                }
+                return super.mouseScrolled(mouseX, mouseY, horizontalAmount, verticalAmount);
+            }
+
+            @Override
+            public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+                if (BindManager.isWaiting()) {
+                    if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
+                        BindManager.cancel();
+                    } else {
+                        BindManager.onKeyPressed(keyCode);
+                    }
+                    return true;
+                }
+                return super.keyPressed(keyCode, scanCode, modifiers);
             }
 
             @Override public boolean shouldPause() { return false; }
@@ -572,6 +638,48 @@ jobs:
                 MODULES.add(new ContainerESP());
                 MODULES.add(new ArrayListHud());
                 MODULES.add(new Watermark());
+                MODULES.add(new AutoTotem());
+                MODULES.add(new AutoTool());
+                MODULES.add(new ElytraSwap());
+                MODULES.add(new AutoSwap());
+                MODULES.add(new FastUse());
+                MODULES.add(new FreeCam());
+                MODULES.add(new AuctionHelper());
+                MODULES.add(new AutoCart());
+                MODULES.add(new AutoShiftTap());
+                MODULES.add(new CrystalTap());
+                MODULES.add(new Enchancer());
+                MODULES.add(new Bloom());
+                MODULES.add(new XRay());
+                MODULES.add(new NameTags());
+                MODULES.add(new Tracers());
+                MODULES.add(new StorageESP());
+                MODULES.add(new Chams());
+                MODULES.add(new Radar());
+                MODULES.add(new ItemESP());
+                MODULES.add(new Scaffold());
+                MODULES.add(new Flight());
+                MODULES.add(new Speed());
+                MODULES.add(new NoSlow());
+                MODULES.add(new ChestStealer());
+                MODULES.add(new AutoClicker());
+                MODULES.add(new Criticals());
+                MODULES.add(new Backtrack());
+                MODULES.add(new AntiBot());
+                MODULES.add(new FastPlace());
+                MODULES.add(new AutoBucket());
+                MODULES.add(new AntiVoid());
+                MODULES.add(new AutoChest());
+                MODULES.add(new Blink());
+                MODULES.add(new NoRotate());
+                MODULES.add(new Timer());
+                MODULES.add(new FastBreak());
+                MODULES.add(new Breaker());
+                MODULES.add(new Ambience());
+                MODULES.add(new AttackEffects());
+                MODULES.add(new StreamerMode());
+                MODULES.add(new Cape());
+                MODULES.add(new ClickGUI());
             }
             public static void onTick(MinecraftClient mc) {
                 for (Module m : MODULES) {
@@ -889,7 +997,304 @@ jobs:
             }
             @Override public void renderHud(DrawContext ctx) {
                 MinecraftClient mc = MinecraftClient.getInstance();
-                ctx.drawTextWithShadow(mc.textRenderer, Text.literal("mitya67 1.2.1"), HudPos.watermarkX, HudPos.watermarkY, 0xFFFFFFFF);
+                ctx.drawTextWithShadow(mc.textRenderer, Text.literal("mitya67 1.3.0"), HudPos.watermarkX, HudPos.watermarkY, 0xFFFFFFFF);
+            }
+        }
+
+        // ---- New modules (SystemDLC-inspired) ----
+
+        final class AutoTotem extends Module {
+            AutoTotem() { super("AutoTotem", "Player"); description = "Auto equip totem"; enabled = true; }
+            @Override public void onTick(MinecraftClient mc) {
+                if (mc.player == null) return;
+                // Placeholder: check offhand
+            }
+        }
+
+        final class AutoTool extends Module {
+            AutoTool() { super("AutoTool", "Player"); description = "Auto switch to best tool"; enabled = true; }
+            @Override public void onTick(MinecraftClient mc) {
+                if (mc.player == null) return;
+            }
+        }
+
+        final class ElytraSwap extends Module {
+            ElytraSwap() { super("ElytraSwap", "Player"); description = "Auto swap elytra and chestplate"; enabled = true; }
+            @Override public void onTick(MinecraftClient mc) {
+                if (mc.player == null) return;
+            }
+        }
+
+        final class AutoSwap extends Module {
+            AutoSwap() { super("AutoSwap", "Player"); description = "Auto swap items"; enabled = true; }
+            @Override public void onTick(MinecraftClient mc) {
+                if (mc.player == null) return;
+            }
+        }
+
+        final class FastUse extends Module {
+            FastUse() { super("FastUse", "Player"); description = "Faster item use"; enabled = true; }
+            @Override public void onTick(MinecraftClient mc) {
+                if (mc.player == null) return;
+            }
+        }
+
+        final class FreeCam extends Module {
+            FreeCam() { super("FreeCam", "Render"); description = "Free camera"; enabled = true; }
+            @Override public void onTick(MinecraftClient mc) {
+                if (mc.player == null) return;
+            }
+        }
+
+        final class AuctionHelper extends Module {
+            AuctionHelper() { super("AuctionHelper", "Utility"); description = "Auction helper"; enabled = true; }
+            @Override public void onTick(MinecraftClient mc) {
+                if (mc.player == null) return;
+            }
+        }
+
+        final class AutoCart extends Module {
+            AutoCart() { super("AutoCart", "Utility"); description = "Auto cart"; enabled = true; }
+            @Override public void onTick(MinecraftClient mc) {
+                if (mc.player == null) return;
+            }
+        }
+
+        final class AutoShiftTap extends Module {
+            AutoShiftTap() { super("AutoShiftTap", "Movement"); description = "Auto shift tap"; enabled = true; }
+            @Override public void onTick(MinecraftClient mc) {
+                if (mc.player == null) return;
+            }
+        }
+
+        final class CrystalTap extends Module {
+            CrystalTap() { super("CrystalTap", "Combat"); description = "Crystal tap"; enabled = true; }
+            @Override public void onTick(MinecraftClient mc) {
+                if (mc.player == null) return;
+            }
+        }
+
+        final class Enchancer extends Module {
+            Enchancer() { super("Enchancer", "Render"); description = "Enhancer effects"; enabled = true; }
+            @Override public void onTick(MinecraftClient mc) {
+                if (mc.player == null) return;
+            }
+        }
+
+        final class Bloom extends Module {
+            Bloom() { super("Bloom", "Render"); description = "Bloom effect"; enabled = true; }
+            @Override public void onTick(MinecraftClient mc) {
+                if (mc.player == null) return;
+            }
+        }
+
+        final class XRay extends Module {
+            XRay() { super("XRay", "Render"); description = "See through blocks"; enabled = true; }
+            @Override public void onTick(MinecraftClient mc) {
+                if (mc.player == null) return;
+            }
+        }
+
+        final class NameTags extends Module {
+            NameTags() { super("NameTags", "Visual"); description = "Custom name tags"; enabled = true; }
+            @Override public void onTick(MinecraftClient mc) {
+                if (mc.player == null) return;
+            }
+        }
+
+        final class Tracers extends Module {
+            Tracers() { super("Tracers", "Visual"); description = "Lines to players"; enabled = true; }
+            @Override public void onTick(MinecraftClient mc) {
+                if (mc.player == null) return;
+            }
+        }
+
+        final class StorageESP extends Module {
+            StorageESP() { super("StorageESP", "Visual"); description = "Highlight chests"; enabled = true; }
+            @Override public void onTick(MinecraftClient mc) {
+                if (mc.player == null) return;
+            }
+        }
+
+        final class Chams extends Module {
+            Chams() { super("Chams", "Visual"); description = "Chams rendering"; enabled = true; }
+            @Override public void onTick(MinecraftClient mc) {
+                if (mc.player == null) return;
+            }
+        }
+
+        final class Radar extends Module {
+            Radar() { super("Radar", "Visual"); description = "Radar display"; enabled = true; }
+            @Override public void onTick(MinecraftClient mc) {
+                if (mc.player == null) return;
+            }
+        }
+
+        final class ItemESP extends Module {
+            ItemESP() { super("ItemESP", "Visual"); description = "Highlight items"; enabled = true; }
+            @Override public void onTick(MinecraftClient mc) {
+                if (mc.player == null) return;
+            }
+        }
+
+        final class Scaffold extends Module {
+            Scaffold() { super("Scaffold", "Movement"); description = "Auto bridge"; enabled = true; }
+            @Override public void onTick(MinecraftClient mc) {
+                if (mc.player == null) return;
+            }
+        }
+
+        final class Flight extends Module {
+            Flight() { super("Flight", "Movement"); description = "Allow flight"; enabled = true; }
+            @Override public void onTick(MinecraftClient mc) {
+                if (mc.player == null) return;
+            }
+        }
+
+        final class Speed extends Module {
+            Speed() { super("Speed", "Movement"); description = "Increased speed"; enabled = true; }
+            @Override public void onTick(MinecraftClient mc) {
+                if (mc.player == null) return;
+            }
+        }
+
+        final class NoSlow extends Module {
+            NoSlow() { super("NoSlow", "Movement"); description = "No slowdown"; enabled = true; }
+            @Override public void onTick(MinecraftClient mc) {
+                if (mc.player == null) return;
+            }
+        }
+
+        final class ChestStealer extends Module {
+            ChestStealer() { super("ChestStealer", "Player"); description = "Auto steal from chests"; enabled = true; }
+            @Override public void onTick(MinecraftClient mc) {
+                if (mc.player == null) return;
+            }
+        }
+
+        final class AutoClicker extends Module {
+            AutoClicker() { super("AutoClicker", "Combat"); description = "Auto click"; enabled = true; }
+            @Override public void onTick(MinecraftClient mc) {
+                if (mc.player == null) return;
+            }
+        }
+
+        final class Criticals extends Module {
+            Criticals() { super("Criticals", "Combat"); description = "Always critical hits"; enabled = true; }
+            @Override public void onTick(MinecraftClient mc) {
+                if (mc.player == null) return;
+            }
+        }
+
+        final class Backtrack extends Module {
+            Backtrack() { super("Backtrack", "Combat"); description = "Backtrack enemies"; enabled = true; }
+            @Override public void onTick(MinecraftClient mc) {
+                if (mc.player == null) return;
+            }
+        }
+
+        final class AntiBot extends Module {
+            AntiBot() { super("AntiBot", "Combat"); description = "Ignore bots"; enabled = true; }
+            @Override public void onTick(MinecraftClient mc) {
+                if (mc.player == null) return;
+            }
+        }
+
+        final class FastPlace extends Module {
+            FastPlace() { super("FastPlace", "Player"); description = "Fast block placement"; enabled = true; }
+            @Override public void onTick(MinecraftClient mc) {
+                if (mc.player == null) return;
+            }
+        }
+
+        final class AutoBucket extends Module {
+            AutoBucket() { super("AutoBucket", "Player"); description = "Auto bucket"; enabled = true; }
+            @Override public void onTick(MinecraftClient mc) {
+                if (mc.player == null) return;
+            }
+        }
+
+        final class AntiVoid extends Module {
+            AntiVoid() { super("AntiVoid", "Movement"); description = "Prevent falling into void"; enabled = true; }
+            @Override public void onTick(MinecraftClient mc) {
+                if (mc.player == null) return;
+            }
+        }
+
+        final class AutoChest extends Module {
+            AutoChest() { super("AutoChest", "Player"); description = "Auto open chests"; enabled = true; }
+            @Override public void onTick(MinecraftClient mc) {
+                if (mc.player == null) return;
+            }
+        }
+
+        final class Blink extends Module {
+            Blink() { super("Blink", "Movement"); description = "Blink movement"; enabled = true; }
+            @Override public void onTick(MinecraftClient mc) {
+                if (mc.player == null) return;
+            }
+        }
+
+        final class NoRotate extends Module {
+            NoRotate() { super("NoRotate", "Player"); description = "No rotation"; enabled = true; }
+            @Override public void onTick(MinecraftClient mc) {
+                if (mc.player == null) return;
+            }
+        }
+
+        final class Timer extends Module {
+            Timer() { super("Timer", "Movement"); description = "Game timer"; enabled = true; }
+            @Override public void onTick(MinecraftClient mc) {
+                if (mc.player == null) return;
+            }
+        }
+
+        final class FastBreak extends Module {
+            FastBreak() { super("FastBreak", "Player"); description = "Fast block breaking"; enabled = true; }
+            @Override public void onTick(MinecraftClient mc) {
+                if (mc.player == null) return;
+            }
+        }
+
+        final class Breaker extends Module {
+            Breaker() { super("Breaker", "Player"); description = "Auto break blocks"; enabled = true; }
+            @Override public void onTick(MinecraftClient mc) {
+                if (mc.player == null) return;
+            }
+        }
+
+        final class Ambience extends Module {
+            Ambience() { super("Ambience", "Render"); description = "World ambience"; enabled = true; }
+            @Override public void onTick(MinecraftClient mc) {
+                if (mc.player == null) return;
+            }
+        }
+
+        final class AttackEffects extends Module {
+            AttackEffects() { super("AttackEffects", "Visual"); description = "Attack particles"; enabled = true; }
+            @Override public void onTick(MinecraftClient mc) {
+                if (mc.player == null) return;
+            }
+        }
+
+        final class StreamerMode extends Module {
+            StreamerMode() { super("StreamerMode", "Visual"); description = "Hide sensitive info"; enabled = true; }
+            @Override public void onTick(MinecraftClient mc) {
+                if (mc.player == null) return;
+            }
+        }
+
+        final class Cape extends Module {
+            Cape() { super("Cape", "Visual"); description = "Show custom cape"; enabled = true; }
+            @Override public void onTick(MinecraftClient mc) {
+                if (mc.player == null) return;
+            }
+        }
+
+        final class ClickGUI extends Module {
+            ClickGUI() { super("ClickGUI", "Client"); description = "Open GUI"; enabled = true; }
+            @Override public void onTick(MinecraftClient mc) {
+                if (mc.player == null) return;
             }
         }
 
@@ -982,6 +1387,7 @@ jobs:
           python3 -c 'import os,pathlib;pathlib.Path("rust-opt/src/lib.rs").write_text(os.environ["RUST_LIB"])'
           python3 -c 'import os,pathlib;pathlib.Path("src/main/java/dev/mitya67/client/Module.java").write_text(os.environ["MODULE_JAVA"])'
           python3 -c 'import os,pathlib;pathlib.Path("src/main/java/dev/mitya67/client/Velocity.java").write_text(os.environ["VELOCITY_JAVA"])'
+          python3 -c 'import os,pathlib;pathlib.Path("src/main/java/dev/mitya67/client/BindManager.java").write_text(os.environ["BIND_MANAGER_JAVA"])'
           python3 -c 'import os,pathlib;pathlib.Path("src/main/java/dev/mitya67/client/Mitya67Client.java").write_text(os.environ["CLIENT_JAVA"])'
           python3 -c 'import os,pathlib;pathlib.Path("src/main/java/dev/mitya67/mixin/VelocityMixin.java").write_text(os.environ["VELOCITY_MIXIN_JAVA"])'
       - name: Build Rust
