@@ -91,7 +91,7 @@ jobs:
         import net.minecraft.client.option.KeyBinding;
         import net.minecraft.client.render.RenderLayer;
         import net.minecraft.client.render.VertexConsumerProvider;
-        import net.minecraft.client.render.WorldRenderer;
+        import net.minecraft.client.render.VertexRendering;
         import net.minecraft.client.util.InputUtil;
         import net.minecraft.client.util.math.MatrixStack;
         import net.minecraft.entity.Entity;
@@ -149,7 +149,7 @@ jobs:
                                 m.toggle();
                                 btn.setMessage(Text.literal(m.name + (m.enabled ? " [ON]" : " [OFF]")));
                             }
-                    ).bounds(this.width / 2 - 80, y, 160, 20).build());
+                    ).dimensions(this.width / 2 - 80, y, 160, 20).build());
                     y += 24;
                 }
             }
@@ -265,9 +265,8 @@ jobs:
                     for (Entity e : mc.world.getEntities()) {
                         if (e == mc.player || !(e instanceof LivingEntity le)) continue;
                         Box b = le.getBoundingBox();
-                        WorldRenderer.drawBox(matrices, consumers.getBuffer(RenderLayer.getLines()),
-                                b.minX, b.minY, b.minZ, b.maxX, b.maxY, b.maxZ,
-                                1f, 0f, 0f, 1f);
+                        VertexRendering.drawBox(matrices, consumers.getBuffer(RenderLayer.getLines()),
+                                b, 1f, 0f, 0f, 1f);
                     }
                     consumers.draw();
                 });
