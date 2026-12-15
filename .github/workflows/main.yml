@@ -85,6 +85,8 @@ jobs:
           "category.mitya67": "mitya67",
           "key.mitya67.gui": "Open GUI",
           "key.mitya67.panic": "Panic (Self-Destruct)",
+          "key.mitya67.aimassist": "AimAssist",
+          "key.mitya67.triggerbot": "TriggerBot",
           "gui.mitya67.title": "mitya67"
         }
       CLIENT_JAVA: |
@@ -93,9 +95,11 @@ jobs:
         import net.fabricmc.api.ClientModInitializer;
         import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
         import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+        import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
         import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
         import net.fabricmc.loader.api.FabricLoader;
         import net.minecraft.client.MinecraftClient;
+        import net.minecraft.client.gui.DrawContext;
         import net.minecraft.client.gui.screen.Screen;
         import net.minecraft.client.gui.widget.ButtonWidget;
         import net.minecraft.client.option.KeyBinding;
@@ -112,6 +116,8 @@ jobs:
         import net.minecraft.text.Text;
         import net.minecraft.util.Hand;
         import net.minecraft.util.math.Box;
+        import net.minecraft.util.math.MathHelper;
+        import net.minecraft.util.math.Vec3d;
         import org.lwjgl.glfw.GLFW;
 
         import java.io.IOException;
@@ -130,16 +136,38 @@ jobs:
             public static final KeyBinding PANIC = new KeyBinding(
                     "key.mitya67.panic",
                     InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_F12, "category.mitya67");
+            public static final KeyBinding AIM_KEY = new KeyBinding(
+                    "key.mitya67.aimassist",
+                    InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_LEFT_ALT, "category.mitya67");
+            public static final KeyBinding TRIGGER_KEY = new KeyBinding(
+                    "key.mitya67.triggerbot",
+                    InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_LEFT_SHIFT, "category.mitya67");
 
             @Override
             public void onInitializeClient() {
                 KeyBindingHelper.registerKeyBinding(GUI_KEY);
                 KeyBindingHelper.registerKeyBinding(PANIC);
+                KeyBindingHelper.registerKeyBinding(AIM_KEY);
+                KeyBindingHelper.registerKeyBinding(TRIGGER_KEY);
+
                 ModuleManager.init();
+
                 ClientTickEvents.END_CLIENT_TICK.register(client -> {
                     while (GUI_KEY.wasPressed()) client.setScreen(new Mitya67Screen());
                     while (PANIC.wasPressed()) SelfDestruct.trigger(client);
                     ModuleManager.onTick(client);
+                });
+
+                WorldRenderEvents.AFTER_TRANSLUCENT.register(ctx -> {
+                    for (Module m : ModuleManager.MODULES) {
+                        if (m.enabled && m instanceof RenderableModule r) r.renderWorld(ctx);
+                    }
+                });
+
+                HudRenderCallback.EVENT.register((context, tickCounter) -> {
+                    for (Module m : ModuleManager.MODULES) {
+                        if (m.enabled && m instanceof HudModule h) h.renderHud(context);
+                    }
                 });
             }
         }
@@ -159,14 +187,14 @@ jobs:
                                 m.toggle();
                                 btn.setMessage(Text.literal(m.name + (m.enabled ? " [ON]" : " [OFF]")));
                             }
-                    ).bounds(this.width / 2 - 80, y, 160, 20).build();
-                    this.addRenderableWidget(button);
+                    ).dimensions(this.width / 2 - 80, y, 160, 20).build();
+                    this.addDrawableChild(button);
                     y += 24;
                 }
             }
 
             @Override
-            public void render(net.minecraft.client.gui.DrawContext context, int mouseX, int mouseY, float delta) {
+            public void render(DrawContext context, int mouseX, int mouseY, float delta) {
                 super.render(context, mouseX, mouseY, delta);
                 context.drawCenteredTextWithShadow(this.textRenderer, this.title,
                         this.width / 2, 15, 0xFFFFFF);
@@ -188,6 +216,14 @@ jobs:
             public void onTick(MinecraftClient mc) {}
         }
 
+        interface RenderableModule {
+            void renderWorld(net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext ctx);
+        }
+
+        interface HudModule {
+            void renderHud(DrawContext context);
+        }
+
         final class ModuleManager {
             public static final List<Module> MODULES = new ArrayList<>();
 
@@ -196,6 +232,12 @@ jobs:
                 MODULES.add(new Reach());
                 MODULES.add(new Velocity());
                 MODULES.add(new ESP());
+                MODULES.add(new TargetHud());
+                MODULES.add(new ArmorHud());
+                MODULES.add(new Crosshair());
+                MODULES.add(new BlockOverlay());
+                MODULES.add(new TriggerBot());
+                MODULES.add(new AimAssist());
             }
 
             public static void onTick(MinecraftClient mc) {
@@ -262,25 +304,157 @@ jobs:
             }
         }
 
-        final class ESP extends Module {
-            ESP() {
-                super("ESP");
-                WorldRenderEvents.AFTER_TRANSLUCENT.register(ctx -> {
-                    if (!enabled) return;
-                    MinecraftClient mc = MinecraftClient.getInstance();
-                    if (mc.world == null || mc.player == null) return;
+        final class ESP extends Module implements RenderableModule {
+            ESP() { super("ESP"); }
 
-                    MatrixStack matrices = ctx.matrixStack();
-                    VertexConsumerProvider.Immediate consumers = mc.getBufferBuilders().getEntityVertexConsumers();
+            @Override
+            public void renderWorld(net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext ctx) {
+                MinecraftClient mc = MinecraftClient.getInstance();
+                if (mc.world == null || mc.player == null) return;
 
-                    for (Entity e : mc.world.getEntities()) {
-                        if (e == mc.player || !(e instanceof LivingEntity le)) continue;
-                        Box b = le.getBoundingBox();
-                        VertexRendering.drawBox(matrices, consumers.getBuffer(RenderLayer.getLines()),
-                                b, 1f, 0f, 0f, 1f);
-                    }
-                    consumers.draw();
-                });
+                MatrixStack matrices = ctx.matrixStack();
+                VertexConsumerProvider.Immediate consumers = mc.getBufferBuilders().getEntityVertexConsumers();
+
+                for (Entity e : mc.world.getEntities()) {
+                    if (e == mc.player || !(e instanceof LivingEntity le)) continue;
+                    Box b = le.getBoundingBox();
+                    VertexRendering.drawBox(matrices, consumers.getBuffer(RenderLayer.getLines()),
+                            b, 1f, 0f, 0f, 1f);
+                }
+                consumers.draw();
+            }
+        }
+
+        final class TargetHud extends Module implements HudModule {
+            TargetHud() { super("TargetHUD"); }
+
+            @Override
+            public void renderHud(DrawContext context) {
+                MinecraftClient mc = MinecraftClient.getInstance();
+                if (mc.player == null || mc.world == null) return;
+
+                Entity target = null;
+                double best = 6.0 * 6.0;
+                for (Entity e : mc.world.getEntities()) {
+                    if (e == mc.player || !(e instanceof PlayerEntity pe) || !pe.isAlive()) continue;
+                    double d = mc.player.squaredDistanceTo(e);
+                    if (d <= best) { best = d; target = e; }
+                }
+                if (target == null) return;
+
+                LivingEntity le = (LivingEntity) target;
+                int x = 10;
+                int y = 10;
+                context.fill(x - 2, y - 2, x + 150, y + 38, 0x90000000);
+                context.drawTextWithShadow(mc.textRenderer, le.getName(), x, y, 0xFFFFFF);
+                context.drawTextWithShadow(mc.textRenderer,
+                        Text.literal(String.format("HP: %.1f  Dist: %.1f",
+                                le.getHealth(), mc.player.distanceTo(le))),
+                        x, y + 14, 0xAAAAAA);
+            }
+        }
+
+        final class ArmorHud extends Module implements HudModule {
+            ArmorHud() { super("ArmorHUD"); }
+
+            @Override
+            public void renderHud(DrawContext context) {
+                MinecraftClient mc = MinecraftClient.getInstance();
+                if (mc.player == null) return;
+                int y = 10;
+                int x = 10;
+                for (var stack : mc.player.getArmorItems()) {
+                    if (stack.isEmpty()) continue;
+                    context.drawItem(stack, x, y);
+                    context.drawItemInSlot(mc.textRenderer, stack, x, y);
+                    x += 20;
+                }
+            }
+        }
+
+        final class Crosshair extends Module implements HudModule {
+            Crosshair() { super("Crosshair"); }
+
+            @Override
+            public void renderHud(DrawContext context) {
+                MinecraftClient mc = MinecraftClient.getInstance();
+                if (mc.player == null) return;
+                int cx = mc.getWindow().getScaledWidth() / 2;
+                int cy = mc.getWindow().getScaledHeight() / 2;
+                context.fill(cx - 6, cy, cx + 6, cy + 1, 0xFFFFFFFF);
+                context.fill(cx, cy - 6, cx + 1, cy + 6, 0xFFFFFFFF);
+            }
+        }
+
+        final class BlockOverlay extends Module implements RenderableModule {
+            BlockOverlay() { super("BlockOverlay"); }
+
+            @Override
+            public void renderWorld(net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext ctx) {
+                MinecraftClient mc = MinecraftClient.getInstance();
+                if (mc.player == null || mc.world == null) return;
+                var hit = mc.crosshairTarget;
+                if (hit instanceof net.minecraft.util.hit.BlockHitResult blockHit) {
+                    Box box = new Box(blockHit.getBlockPos());
+                    VertexRendering.drawBox(ctx.matrixStack(),
+                            mc.getBufferBuilders().getEntityVertexConsumers().getBuffer(RenderLayer.getLines()),
+                            box, 0.2f, 0.8f, 1f, 0.6f);
+                }
+            }
+        }
+
+        final class TriggerBot extends Module {
+            TriggerBot() { super("TriggerBot"); }
+
+            @Override
+            public void onTick(MinecraftClient mc) {
+                if (mc.player == null || mc.world == null || mc.interactionManager == null) return;
+                if (!Mitya67Client.TRIGGER_KEY.isPressed()) return;
+
+                Entity target = null;
+                double best = 4.0 * 4.0;
+                for (Entity e : mc.world.getEntities()) {
+                    if (e == mc.player || !(e instanceof LivingEntity le) || !le.isAlive()) continue;
+                    double d = mc.player.squaredDistanceTo(e);
+                    if (d <= best && mc.player.canSee(e)) { best = d; target = e; }
+                }
+                if (target != null) {
+                    mc.interactionManager.attackEntity(mc.player, target);
+                    mc.player.swingHand(Hand.MAIN_HAND);
+                }
+            }
+        }
+
+        final class AimAssist extends Module {
+            AimAssist() { super("AimAssist"); }
+
+            @Override
+            public void onTick(MinecraftClient mc) {
+                if (mc.player == null || mc.world == null) return;
+                if (!Mitya67Client.AIM_KEY.isPressed()) return;
+
+                Entity target = null;
+                double best = 6.0 * 6.0;
+                for (Entity e : mc.world.getEntities()) {
+                    if (e == mc.player || !(e instanceof LivingEntity le) || !le.isAlive()) continue;
+                    double d = mc.player.squaredDistanceTo(e);
+                    if (d <= best && mc.player.canSee(e)) { best = d; target = e; }
+                }
+                if (target == null) return;
+
+                Vec3d eye = mc.player.getEyePos();
+                Vec3d targetPos = target.getBoundingBox().getCenter();
+                double dx = targetPos.x - eye.x;
+                double dy = targetPos.y - eye.y;
+                double dz = targetPos.z - eye.z;
+                double dist = Math.sqrt(dx * dx + dz * dz);
+
+                float yaw = (float) (Math.toDegrees(Math.atan2(-dx, dz)));
+                float pitch = (float) (-Math.toDegrees(Math.atan2(dy, dist)));
+
+                float strength = 0.15f;
+                mc.player.setYaw(MathHelper.lerp(strength, mc.player.getYaw(), yaw));
+                mc.player.setPitch(MathHelper.lerp(strength, mc.player.getPitch(), pitch));
             }
         }
 
