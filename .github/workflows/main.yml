@@ -47,12 +47,12 @@ jobs:
         fabric_version=0.119.2+1.21.4
         maven_group=dev.mitya67
         archives_base_name=mitya67
-        mod_version=1.1.0
+        mod_version=1.1.1
       FABRIC_MOD_JSON: |
         {
           "schemaVersion": 1,
           "id": "mitya67",
-          "version": "1.1.0",
+          "version": "1.1.1",
           "name": "mitya67",
           "environment": "client",
           "entrypoints": { "client": ["dev.mitya67.client.Mitya67Client"] },
@@ -154,6 +154,7 @@ jobs:
         import net.minecraft.client.MinecraftClient;
         public abstract class Module {
             public final String name, category;
+            public String description = "Module setting";
             public boolean enabled;
             public Module(String n, String c) { name = n; category = c; }
             public void toggle() { enabled = !enabled; }
@@ -164,7 +165,12 @@ jobs:
         public final class Velocity extends Module {
             public static final double H = 0.0, V = 0.0;
             public static Velocity INSTANCE;
-            Velocity() { super("Velocity", "Combat"); INSTANCE = this; enabled = true; }
+            Velocity() {
+                super("Velocity", "Combat");
+                description = "Knockback reduction";
+                INSTANCE = this;
+                enabled = true;
+            }
         }
       CLIENT_JAVA: |
         package dev.mitya67.client;
@@ -178,7 +184,6 @@ jobs:
         import net.minecraft.client.MinecraftClient;
         import net.minecraft.client.gui.DrawContext;
         import net.minecraft.client.gui.screen.Screen;
-        import net.minecraft.client.gui.widget.ButtonWidget;
         import net.minecraft.client.gui.widget.TextFieldWidget;
         import net.minecraft.client.option.KeyBinding;
         import net.minecraft.client.render.RenderLayer;
@@ -217,6 +222,7 @@ jobs:
             public static native double nativeSmoothYaw(double cur, double tgt, double strg);
             public static native boolean nativeCheckRange(double dx, double dy, double dz, double r);
             private static boolean nativeLoaded = false;
+
             static {
                 try {
                     String os = System.getProperty("os.name").toLowerCase();
@@ -234,9 +240,11 @@ jobs:
                     }
                 } catch (Throwable ignored) {}
             }
+
             public static double aimStep(double c, double t, double s) {
                 return nativeLoaded ? nativeAimStep(c, t, s) : MathHelper.lerp((float) s, (float) c, (float) t);
             }
+
             public static double smoothYaw(double c, double t, double s) {
                 if (nativeLoaded) return nativeSmoothYaw(c, t, s);
                 double d = (t - c) % 360.0;
@@ -244,10 +252,12 @@ jobs:
                 if (d < -180.0) d += 360.0;
                 return c + d * s;
             }
+
             public static boolean checkRange(double dx, double dy, double dz, double r) {
                 if (nativeLoaded) return nativeCheckRange(dx, dy, dz, r);
                 return dx * dx + dy * dy + dz * dz <= r * r;
             }
+
             @Override public void onInitializeClient() {
                 KeyBindingHelper.registerKeyBinding(GUI_KEY);
                 KeyBindingHelper.registerKeyBinding(PANIC);
@@ -263,27 +273,37 @@ jobs:
                 ClientTickEvents.END_CLIENT_TICK.register(c -> {
                     while (GUI_KEY.wasPressed()) c.setScreen(new Mitya67Screen());
                     while (PANIC.wasPressed()) SelfDestruct.trigger(c);
-                    for (FtAction a : FT_ACTIONS) while (a.key.wasPressed()) useItem(c, a.itemName);
+                    for (FtAction a : FT_ACTIONS) {
+                        if (a != null && a.key != null) {
+                            while (a.key.wasPressed()) useItem(c, a.itemName);
+                        }
+                    }
                     ModuleManager.onTick(c);
                 });
                 WorldRenderEvents.AFTER_TRANSLUCENT.register(ctx -> {
-                    for (Module m : ModuleManager.MODULES) if (m.enabled && m instanceof RenderableModule r) r.renderWorld(ctx);
+                    for (Module m : ModuleManager.MODULES) {
+                        if (m != null && m.enabled && m instanceof RenderableModule r) r.renderWorld(ctx);
+                    }
                 });
                 HudRenderCallback.EVENT.register((ctx, tick) -> {
-                    for (Module m : ModuleManager.MODULES) if (m.enabled && m instanceof HudModule h) h.renderHud(ctx);
+                    for (Module m : ModuleManager.MODULES) {
+                        if (m != null && m.enabled && m instanceof HudModule h) h.renderHud(ctx);
+                    }
                 });
             }
+
             private static void registerFt(String k, int def, String item) {
                 KeyBinding kb = new KeyBinding(k, InputUtil.Type.KEYSYM, def, "category.mitya67");
                 KeyBindingHelper.registerKeyBinding(kb);
                 FT_ACTIONS.add(new FtAction(kb, item));
             }
+
             private static void useItem(MinecraftClient mc, String item) {
                 if (mc.player == null || mc.interactionManager == null) return;
                 String low = item.toLowerCase();
                 for (int i = 0; i < mc.player.getInventory().main.size(); i++) {
                     ItemStack st = mc.player.getInventory().main.get(i);
-                    if (st.isEmpty()) continue;
+                    if (st == null || st.isEmpty()) continue;
                     if (st.getName().getString().toLowerCase().contains(low)) {
                         int prev = mc.player.getInventory().selectedSlot;
                         mc.player.getInventory().selectedSlot = i;
@@ -305,79 +325,172 @@ jobs:
             private String category = "Combat";
             private TextFieldWidget search;
             private final List<Card> cards = new ArrayList<>();
+            private Module hovered;
+
+            private static final String[] CATS = {"All", "Combat", "Movement", "Player", "Render", "Visual", "FT Helper"};
+
             Mitya67Screen() { super(Text.literal("mitya67")); }
+
             @Override protected void init() {
                 this.clearChildren();
-                String[] cats = {"Combat", "Visual", "FT Helper"};
-                int y = 44;
-                for (String c : cats) {
-                    ButtonWidget b = ButtonWidget.builder(Text.literal(c), btn -> { category = c; rebuild(); })
-                        .dimensions(14, y, 90, 20).build();
-                    addDrawableChild(b);
-                    y += 24;
-                }
-                search = new TextFieldWidget(this.textRenderer, 130, 26, 200, 20, Text.literal("Search..."));
+                search = new TextFieldWidget(this.textRenderer, 160, 26, 180, 18, Text.literal("Search..."));
                 search.setChangedListener(s -> rebuild());
                 addDrawableChild(search);
                 rebuild();
             }
+
             private void rebuild() {
                 cards.clear();
+                hovered = null;
                 if (category.equals("FT Helper")) return;
-                int x = 130, y = 54;
+                int startX = 150, startY = 56;
+                int cardW = 190, cardH = 46, gapX = 10, gapY = 10;
+                int col = 0, row = 0;
+                int maxCols = Math.max(1, (this.width - startX - 20) / (cardW + gapX));
                 for (Module m : ModuleManager.MODULES) {
-                    if (!m.category.equals(category)) continue;
-                    if (search != null && !search.getText().isEmpty() && !m.name.toLowerCase().contains(search.getText().toLowerCase())) continue;
-                    cards.add(new Card(m, x, y));
-                    y += 50;
-                    if (y + 46 > this.height - 12) { y = 54; x += 172; }
+                    if (m == null) continue;
+                    if (!category.equals("All") && !m.category.equals(category)) continue;
+                    if (search != null && !search.getText().isEmpty()
+                            && !m.name.toLowerCase().contains(search.getText().toLowerCase())) continue;
+                    int x = startX + col * (cardW + gapX);
+                    int y = startY + row * (cardH + gapY);
+                    cards.add(new Card(m, x, y, cardW, cardH));
+                    col++;
+                    if (col >= maxCols) { col = 0; row++; }
                 }
             }
-            @Override public void render(DrawContext ctx, int mx, int my, float d) {
-                ctx.fill(0, 0, this.width, this.height, 0xCC0A0A0A);
-                ctx.fill(10, 20, 112, this.height - 20, 0xCC141414);
-                ctx.drawBorder(10, 20, 102, this.height - 40, 0xFF2A2A2A);
-                ctx.drawTextWithShadow(this.textRenderer, Text.literal("mitya67"), 16, 26, 0xFFFFFFFF);
-                ctx.drawTextWithShadow(this.textRenderer, Text.literal("1.1.0"), 16, 38, 0xFF888888);
-                ctx.fill(118, 20, this.width - 10, this.height - 20, 0xCC101010);
-                ctx.drawBorder(118, 20, this.width - 128, this.height - 40, 0xFF2A2A2A);
+
+            @Override public void render(DrawContext ctx, int mx, int my, float delta) {
+                ctx.fill(0, 0, this.width, this.height, 0xD90A0C10);
+                ctx.fill(0, 0, 136, this.height, 0xE012141A);
+                ctx.fill(136, 0, this.width, 48, 0xE0151720);
+
+                ctx.drawTextWithShadow(this.textRenderer, Text.literal("✦ System"), 12, 12, 0xFFFFFFFF);
+                ctx.drawTextWithShadow(this.textRenderer, Text.literal("Client categories"), 12, 38, 0xFF7A8090);
+
+                int cy = 54;
+                for (String c : CATS) {
+                    boolean active = category.equals(c);
+                    if (active) ctx.fill(8, cy - 3, 128, cy + 17, 0xCC252936);
+                    ctx.drawTextWithShadow(this.textRenderer, Text.literal(c), 18, cy, active ? 0xFFFFFFFF : 0xFFA0A6B5);
+                    if (c.equals("Visual")) {
+                        ctx.drawTextWithShadow(this.textRenderer, Text.literal(String.valueOf(countModules("Visual"))), 108, cy, 0xFF8A90A0);
+                    }
+                    cy += 22;
+                }
+
+                ctx.drawTextWithShadow(this.textRenderer, Text.literal("Other categories"), 12, cy + 8, 0xFF7A8090);
+                cy += 26;
+                for (String c : new String[]{"Configs", "Friends & Party", "Waypoints", "Events", "Settings", "Search"}) {
+                    ctx.drawTextWithShadow(this.textRenderer, Text.literal(c), 18, cy, 0xFFA0A6B5);
+                    cy += 20;
+                }
+
+                ctx.fill(10, this.height - 46, 126, this.height - 10, 0xCC1D202A);
+                ctx.drawBorder(10, this.height - 46, 116, 36, 0xFF2B303E);
+                ctx.drawTextWithShadow(this.textRenderer, Text.literal("mitya67"), 22, this.height - 38, 0xFFFFFFFF);
+                ctx.drawTextWithShadow(this.textRenderer, Text.literal("1.1.1"), 22, this.height - 26, 0xFF7A8090);
+
+                ctx.drawTextWithShadow(this.textRenderer, Text.literal("Search"), 150, 16, 0xFF7A8090);
+                ctx.drawTextWithShadow(this.textRenderer, Text.literal("Theme"), this.width - 60, 16, 0xFFA0A6B5);
+                ctx.drawTextWithShadow(this.textRenderer, Text.literal(category), 150, 54 - 26, 0xFFFFFFFF);
+
                 if (category.equals("FT Helper")) {
-                    int y = 54;
+                    int y = 60;
                     for (FtAction a : Mitya67Client.FT_ACTIONS) {
-                        ctx.drawTextWithShadow(this.textRenderer, Text.literal(a.itemName + "  [" + a.key.getBoundKeyLocalizedText().getString() + "]"), 130, y, 0xFFFFFFFF);
-                        y += 18;
+                        ctx.fill(150, y, this.width - 20, y + 28, 0xCC1A1D26);
+                        ctx.drawBorder(150, y, this.width - 170, 28, 0xFF2A2F3D);
+                        ctx.drawTextWithShadow(this.textRenderer, Text.literal(a.itemName), 160, y + 8, 0xFFFFFFFF);
+                        String bind = a.key.getBoundKeyLocalizedText().getString();
+                        ctx.drawTextWithShadow(this.textRenderer, Text.literal("[" + bind + "]"), this.width - 70, y + 8, 0xFF7AE2A0);
+                        y += 34;
+                    }
+                } else {
+                    hovered = null;
+                    for (Card c : cards) {
+                        boolean hov = mx >= c.x && mx <= c.x + c.w && my >= c.y && my <= c.y + c.h;
+                        if (hov) hovered = c.m;
+                        ctx.fill(c.x, c.y, c.x + c.w, c.y + c.h, hov ? 0xE0222634 : 0xCC181B24);
+                        ctx.drawBorder(c.x, c.y, c.w, c.h, hov ? 0xFF4A5168 : 0xFF262B38);
+                        ctx.drawTextWithShadow(this.textRenderer, Text.literal(c.m.name), c.x + 10, c.y + 9, 0xFFFFFFFF);
+                        ctx.drawTextWithShadow(this.textRenderer, Text.literal("None"), c.x + 110, c.y + 9, 0xFF6C7282);
+                        ctx.drawTextWithShadow(this.textRenderer, Text.literal("☆"), c.x + 148, c.y + 9, 0xFF9AA0AE);
+                        int swX = c.x + 160, swY = c.y + 22;
+                        ctx.fill(swX, swY, swX + 24, swY + 12, c.m.enabled ? 0xFF2ED573 : 0xFF3A3F4E);
+                        int knobX = c.m.enabled ? swX + 13 : swX + 2;
+                        ctx.fill(knobX, swY + 2, knobX + 9, swY + 10, 0xFFFFFFFF);
+                    }
+                }
+
+                if (hovered != null) {
+                    ctx.fill(150, this.height - 74, this.width - 20, this.height - 16, 0xDD141720);
+                    ctx.drawBorder(150, this.height - 74, this.width - 170, 58, 0xFF3A4152);
+                    ctx.drawTextWithShadow(this.textRenderer, Text.literal(hovered.name), 160, this.height - 66, 0xFFFFFFFF);
+                    ctx.drawTextWithShadow(this.textRenderer, Text.literal(hovered.description), 160, this.height - 50, 0xFF9AA0AE);
+                    ctx.drawTextWithShadow(this.textRenderer, Text.literal("Status: " + (hovered.enabled ? "Enabled" : "Disabled")), 160, this.height - 34, hovered.enabled ? 0xFF2ED573 : 0xFF8A90A0);
+                }
+
+                super.render(ctx, mx, my, delta);
+            }
+
+            private int countModules(String cat) {
+                int n = 0;
+                for (Module m : ModuleManager.MODULES) if (m != null && m.category.equals(cat)) n++;
+                return n;
+            }
+
+            @Override public boolean mouseClicked(double mx, double my, int btn) {
+                int cy = 54;
+                for (String c : CATS) {
+                    if (mx >= 8 && mx <= 128 && my >= cy - 3 && my <= cy + 17) {
+                        category = c;
+                        rebuild();
+                        return true;
+                    }
+                    cy += 22;
+                }
+                if (category.equals("FT Helper")) {
+                    int y = 60;
+                    for (FtAction a : Mitya67Client.FT_ACTIONS) {
+                        if (mx >= 150 && mx <= this.width - 20 && my >= y && my <= y + 28) {
+                            MinecraftClient mc = MinecraftClient.getInstance();
+                            if (mc.player != null && mc.interactionManager != null) {
+                                String low = a.itemName.toLowerCase();
+                                for (int i = 0; i < mc.player.getInventory().main.size(); i++) {
+                                    ItemStack st = mc.player.getInventory().main.get(i);
+                                    if (!st.isEmpty() && st.getName().getString().toLowerCase().contains(low)) {
+                                        int prev = mc.player.getInventory().selectedSlot;
+                                        mc.player.getInventory().selectedSlot = i;
+                                        mc.interactionManager.interactItem(mc.player, Hand.MAIN_HAND);
+                                        mc.player.getInventory().selectedSlot = prev;
+                                        break;
+                                    }
+                                }
+                            }
+                            return true;
+                        }
+                        y += 34;
                     }
                 } else {
                     for (Card c : cards) {
-                        boolean hov = mx >= c.x && mx <= c.x + 160 && my >= c.y && my <= c.y + 44;
-                        ctx.fill(c.x, c.y, c.x + 160, c.y + 44, hov ? 0xCC242424 : 0xCC1C1C1C);
-                        ctx.drawBorder(c.x, c.y, 160, 44, hov ? 0xFF444444 : 0xFF2E2E2E);
-                        ctx.drawTextWithShadow(this.textRenderer, Text.literal(c.m.name), c.x + 8, c.y + 6, 0xFFFFFFFF);
-                        ctx.drawTextWithShadow(this.textRenderer, Text.literal(c.m.enabled ? "Enabled" : "Disabled"), c.x + 8, c.y + 20, c.m.enabled ? 0xFF44FF44 : 0xFF777777);
-                        ctx.drawTextWithShadow(this.textRenderer, Text.literal("☆"), c.x + 140, c.y + 6, 0xFFFFD700);
-                        int sw = c.x + 126, sh = c.y + 26;
-                        ctx.fill(sw, sh, sw + 24, sh + 12, c.m.enabled ? 0xFF2ECC71 : 0xFF444444);
-                        ctx.fill(c.m.enabled ? sw + 14 : sw + 2, sh + 2, c.m.enabled ? sw + 22 : sw + 10, sh + 10, 0xFFFFFFFF);
-                    }
-                }
-                super.render(ctx, mx, my, d);
-            }
-            @Override public boolean mouseClicked(double mx, double my, int btn) {
-                if (category.equals("FT Helper")) return super.mouseClicked(mx, my, btn);
-                for (Card c : cards) {
-                    if (mx >= c.x && mx <= c.x + 160 && my >= c.y && my <= c.y + 44) {
-                        c.m.toggle();
-                        return true;
+                        if (mx >= c.x && mx <= c.x + c.w && my >= c.y && my <= c.y + c.h) {
+                            c.m.toggle();
+                            return true;
+                        }
                     }
                 }
                 return super.mouseClicked(mx, my, btn);
             }
+
             @Override public boolean shouldPause() { return false; }
         }
+
         final class Card {
             final Module m;
-            final int x, y;
-            Card(Module m, int x, int y) { this.m = m; this.x = x; this.y = y; }
+            final int x, y, w, h;
+            Card(Module m, int x, int y, int w, int h) {
+                this.m = m; this.x = x; this.y = y; this.w = w; this.h = h;
+            }
         }
 
         interface RenderableModule { void renderWorld(net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext ctx); }
@@ -388,7 +501,7 @@ jobs:
             public static void init() {
                 MODULES.add(new KillAura());
                 MODULES.add(new Reach());
-                MODULES.add(Velocity.INSTANCE);
+                MODULES.add(new Velocity());
                 MODULES.add(new ESP());
                 MODULES.add(new TargetHUD());
                 MODULES.add(new ArmorHUD());
@@ -401,14 +514,20 @@ jobs:
                 MODULES.add(new Zoom());
             }
             public static void onTick(MinecraftClient mc) {
-                for (Module m : MODULES) if (m.enabled) m.onTick(mc);
+                for (Module m : MODULES) {
+                    if (m != null && m.enabled) m.onTick(mc);
+                }
             }
         }
 
         final class KillAura extends Module {
             private static final double R = 4.5;
             private int cd;
-            KillAura() { super("KillAura", "Combat"); enabled = true; }
+            KillAura() {
+                super("KillAura", "Combat");
+                description = "Auto attack nearby entities";
+                enabled = true;
+            }
             @Override public void onTick(MinecraftClient mc) {
                 if (mc.player == null || mc.world == null || mc.interactionManager == null) return;
                 if (--cd > 0) return;
@@ -429,7 +548,11 @@ jobs:
         }
 
         final class Reach extends Module {
-            Reach() { super("Reach", "Combat"); enabled = true; }
+            Reach() {
+                super("Reach", "Combat");
+                description = "Increased interaction range";
+                enabled = true;
+            }
             @Override public void onTick(MinecraftClient mc) {
                 if (mc.player == null) return;
                 EntityAttributeInstance b = mc.player.getAttributeInstance(EntityAttributes.BLOCK_INTERACTION_RANGE);
@@ -440,7 +563,11 @@ jobs:
         }
 
         final class ESP extends Module implements RenderableModule {
-            ESP() { super("ESP", "Visual"); enabled = true; }
+            ESP() {
+                super("ESP", "Visual");
+                description = "Highlights entities through walls";
+                enabled = true;
+            }
             @Override public void renderWorld(net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext ctx) {
                 MinecraftClient mc = MinecraftClient.getInstance();
                 if (mc.world == null || mc.player == null) return;
@@ -454,7 +581,11 @@ jobs:
         }
 
         final class TargetESP extends Module implements RenderableModule {
-            TargetESP() { super("TargetESP", "Visual"); enabled = true; }
+            TargetESP() {
+                super("TargetESP", "Visual");
+                description = "Highlight closest target";
+                enabled = true;
+            }
             @Override public void renderWorld(net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext ctx) {
                 MinecraftClient mc = MinecraftClient.getInstance();
                 if (mc.world == null || mc.player == null) return;
@@ -471,7 +602,11 @@ jobs:
         }
 
         final class TargetHUD extends Module implements HudModule {
-            TargetHUD() { super("TargetHUD", "Visual"); enabled = true; }
+            TargetHUD() {
+                super("TargetHUD", "Visual");
+                description = "Shows target HP and distance";
+                enabled = true;
+            }
             @Override public void renderHud(DrawContext ctx) {
                 MinecraftClient mc = MinecraftClient.getInstance();
                 if (mc.player == null || mc.world == null) return;
@@ -493,13 +628,17 @@ jobs:
         }
 
         final class ArmorHUD extends Module implements HudModule {
-            ArmorHUD() { super("ArmorHUD", "Visual"); enabled = true; }
+            ArmorHUD() {
+                super("ArmorHUD", "Visual");
+                description = "Displays armor items";
+                enabled = true;
+            }
             @Override public void renderHud(DrawContext ctx) {
                 MinecraftClient mc = MinecraftClient.getInstance();
                 if (mc.player == null) return;
                 int x = 10, y = 60;
                 for (ItemStack st : mc.player.getArmorItems()) {
-                    if (st.isEmpty()) continue;
+                    if (st == null || st.isEmpty()) continue;
                     ctx.drawItem(st, x, y);
                     ctx.drawStackOverlay(mc.textRenderer, st, x, y);
                     x += 20;
@@ -508,7 +647,11 @@ jobs:
         }
 
         final class Crosshair extends Module implements HudModule {
-            Crosshair() { super("Crosshair", "Visual"); enabled = true; }
+            Crosshair() {
+                super("Crosshair", "Visual");
+                description = "Custom crosshair";
+                enabled = true;
+            }
             @Override public void renderHud(DrawContext ctx) {
                 MinecraftClient mc = MinecraftClient.getInstance();
                 if (mc.player == null) return;
@@ -520,7 +663,11 @@ jobs:
         }
 
         final class BlockOverlay extends Module implements RenderableModule {
-            BlockOverlay() { super("BlockOverlay", "Visual"); enabled = true; }
+            BlockOverlay() {
+                super("BlockOverlay", "Visual");
+                description = "Outline targeted block";
+                enabled = true;
+            }
             @Override public void renderWorld(net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext ctx) {
                 MinecraftClient mc = MinecraftClient.getInstance();
                 if (mc.player == null || mc.world == null) return;
@@ -531,14 +678,22 @@ jobs:
         }
 
         final class Fullbright extends Module {
-            Fullbright() { super("Fullbright", "Visual"); enabled = true; }
+            Fullbright() {
+                super("Fullbright", "Render");
+                description = "Maximum gamma";
+                enabled = true;
+            }
             @Override public void onTick(MinecraftClient mc) {
                 if (mc.options != null) mc.options.getGamma().setValue(10.0);
             }
         }
 
         final class Zoom extends Module {
-            Zoom() { super("Zoom", "Visual"); enabled = true; }
+            Zoom() {
+                super("Zoom", "Render");
+                description = "Reduced FOV";
+                enabled = false;
+            }
             @Override public void onTick(MinecraftClient mc) {
                 if (mc.options != null) mc.options.getFov().setValue(30);
             }
@@ -546,7 +701,11 @@ jobs:
 
         final class TriggerBot extends Module {
             private int cd;
-            TriggerBot() { super("TriggerBot", "Combat"); enabled = true; }
+            TriggerBot() {
+                super("TriggerBot", "Combat");
+                description = "Auto attack on crosshair";
+                enabled = true;
+            }
             @Override public void onTick(MinecraftClient mc) {
                 if (mc.player == null || mc.world == null || mc.interactionManager == null) return;
                 if (--cd > 0) return;
@@ -568,7 +727,11 @@ jobs:
         }
 
         final class AimAssist extends Module {
-            AimAssist() { super("AimAssist", "Combat"); enabled = true; }
+            AimAssist() {
+                super("AimAssist", "Combat");
+                description = "Smooth aim assist";
+                enabled = true;
+            }
             @Override public void onTick(MinecraftClient mc) {
                 if (mc.player == null || mc.world == null) return;
                 Entity t = null;
@@ -595,7 +758,7 @@ jobs:
             static void trigger(MinecraftClient mc) {
                 if (destroyed) return;
                 destroyed = true;
-                for (Module m : ModuleManager.MODULES) m.enabled = false;
+                for (Module m : ModuleManager.MODULES) if (m != null) m.enabled = false;
                 FabricLoader.getInstance().getModContainer("mitya67").ifPresent(c -> {
                     for (Path p : c.getOrigin().getPaths()) {
                         try { Files.deleteIfExists(p); } catch (IOException ex) { p.toFile().deleteOnExit(); }
@@ -693,3 +856,4 @@ jobs:
       - name: Upload
         uses: actions/upload-artifact@v4
         with: { name: mitya67-jar, path: build/libs/*.jar }
+        
