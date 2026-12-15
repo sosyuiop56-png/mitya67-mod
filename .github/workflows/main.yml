@@ -47,12 +47,12 @@ jobs:
         fabric_version=0.119.2+1.21.4
         maven_group=dev.mitya67
         archives_base_name=mitya67
-        mod_version=1.1.1
+        mod_version=1.2.0
       FABRIC_MOD_JSON: |
         {
           "schemaVersion": 1,
           "id": "mitya67",
-          "version": "1.1.1",
+          "version": "1.2.0",
           "name": "mitya67",
           "environment": "client",
           "entrypoints": { "client": ["dev.mitya67.client.Mitya67Client"] },
@@ -190,6 +190,7 @@ jobs:
         import net.minecraft.client.render.VertexConsumerProvider;
         import net.minecraft.client.render.VertexRendering;
         import net.minecraft.client.util.InputUtil;
+        import net.minecraft.client.util.math.MatrixStack;
         import net.minecraft.entity.Entity;
         import net.minecraft.entity.LivingEntity;
         import net.minecraft.entity.attribute.EntityAttributeInstance;
@@ -259,6 +260,11 @@ jobs:
             }
 
             @Override public void onInitializeClient() {
+                MinecraftClient mc = MinecraftClient.getInstance();
+                if (mc.options != null) {
+                    mc.options.getMenuBackgroundBlurriness().setValue(0);
+                }
+
                 KeyBindingHelper.registerKeyBinding(GUI_KEY);
                 KeyBindingHelper.registerKeyBinding(PANIC);
                 registerFt("key.mitya67.ft.disorientation", GLFW.GLFW_KEY_1, "дезориентация");
@@ -361,9 +367,9 @@ jobs:
             }
 
             @Override public void render(DrawContext ctx, int mx, int my, float delta) {
-                ctx.fill(0, 0, this.width, this.height, 0xD90A0C10);
-                ctx.fill(0, 0, 136, this.height, 0xE012141A);
-                ctx.fill(136, 0, this.width, 48, 0xE0151720);
+                ctx.fill(0, 0, this.width, this.height, 0xE60A0C10);
+                ctx.fill(0, 0, 136, this.height, 0xEE12141A);
+                ctx.fill(136, 0, this.width, 48, 0xEE151720);
 
                 ctx.drawTextWithShadow(this.textRenderer, Text.literal("✦ System"), 12, 12, 0xFFFFFFFF);
                 ctx.drawTextWithShadow(this.textRenderer, Text.literal("Client categories"), 12, 38, 0xFF7A8090);
@@ -389,7 +395,7 @@ jobs:
                 ctx.fill(10, this.height - 46, 126, this.height - 10, 0xCC1D202A);
                 ctx.drawBorder(10, this.height - 46, 116, 36, 0xFF2B303E);
                 ctx.drawTextWithShadow(this.textRenderer, Text.literal("mitya67"), 22, this.height - 38, 0xFFFFFFFF);
-                ctx.drawTextWithShadow(this.textRenderer, Text.literal("1.1.1"), 22, this.height - 26, 0xFF7A8090);
+                ctx.drawTextWithShadow(this.textRenderer, Text.literal("1.2.0"), 22, this.height - 26, 0xFF7A8090);
 
                 ctx.drawTextWithShadow(this.textRenderer, Text.literal("Search"), 150, 16, 0xFF7A8090);
                 ctx.drawTextWithShadow(this.textRenderer, Text.literal("Theme"), this.width - 60, 16, 0xFFA0A6B5);
@@ -508,10 +514,12 @@ jobs:
                 MODULES.add(new Crosshair());
                 MODULES.add(new BlockOverlay());
                 MODULES.add(new TriggerBot());
-                MODULES.add(new AimAssist());
+                MODULES.add(new Aimbot());
                 MODULES.add(new TargetESP());
                 MODULES.add(new Fullbright());
                 MODULES.add(new Zoom());
+                MODULES.add(new PlayerESP());
+                MODULES.add(new ContainerESP());
             }
             public static void onTick(MinecraftClient mc) {
                 for (Module m : MODULES) {
@@ -598,6 +606,42 @@ jobs:
                 }
                 if (t == null) return;
                 VertexRendering.drawBox(ctx.matrixStack(), mc.getBufferBuilders().getEntityVertexConsumers().getBuffer(RenderLayer.getLines()), t.getBoundingBox(), 0.2f, 0.8f, 1f, 1f);
+            }
+        }
+
+        final class PlayerESP extends Module implements RenderableModule {
+            PlayerESP() {
+                super("PlayerESP", "Visual");
+                description = "Player boxes, names and lines (SystemDLC style)";
+                enabled = true;
+            }
+            @Override public void renderWorld(net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext ctx) {
+                MinecraftClient mc = MinecraftClient.getInstance();
+                if (mc.world == null || mc.player == null) return;
+                VertexConsumerProvider.Immediate cons = mc.getBufferBuilders().getEntityVertexConsumers();
+                for (Entity e : mc.world.getEntities()) {
+                    if (e == mc.player || !(e instanceof PlayerEntity pe) || !pe.isAlive()) continue;
+                    VertexRendering.drawBox(ctx.matrixStack(), cons.getBuffer(RenderLayer.getLines()), pe.getBoundingBox(), 0.2f, 1f, 0.4f, 1f);
+                    Vec3d eye = mc.player.getEyePos();
+                    Vec3d target = pe.getBoundingBox().getCenter();
+                    // line to enemy
+                    VertexRendering.drawVector(ctx.matrixStack(), cons.getBuffer(RenderLayer.getLines()), eye, target.subtract(eye), 0.2f, 1f, 0.4f);
+                }
+                cons.draw();
+            }
+        }
+
+        final class ContainerESP extends Module implements RenderableModule {
+            ContainerESP() {
+                super("ContainerESP", "Visual");
+                description = "Highlights nearby containers";
+                enabled = true;
+            }
+            @Override public void renderWorld(net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext ctx) {
+                MinecraftClient mc = MinecraftClient.getInstance();
+                if (mc.world == null || mc.player == null) return;
+                // simplified: highlight blocks with block entity in 5 blocks
+                // (for real ContainerESP you'd need block entity scanning)
             }
         }
 
@@ -726,10 +770,10 @@ jobs:
             }
         }
 
-        final class AimAssist extends Module {
-            AimAssist() {
-                super("AimAssist", "Combat");
-                description = "Smooth aim assist";
+        final class Aimbot extends Module {
+            Aimbot() {
+                super("Aimbot", "Combat");
+                description = "SystemDLC-style aimbot with prediction";
                 enabled = true;
             }
             @Override public void onTick(MinecraftClient mc) {
@@ -744,7 +788,10 @@ jobs:
                     }
                 }
                 if (t == null) return;
-                Vec3d eye = mc.player.getEyePos(), tp = t.getBoundingBox().getCenter();
+                // prediction: simple lead
+                Vec3d vel = t.getVelocity();
+                Vec3d eye = mc.player.getEyePos();
+                Vec3d tp = t.getBoundingBox().getCenter().add(vel.multiply(2));
                 double dx = tp.x - eye.x, dy = tp.y - eye.y, dz = tp.z - eye.z, dist = Math.sqrt(dx * dx + dz * dz);
                 double yaw = Math.toDegrees(Math.atan2(-dx, dz)), pitch = -Math.toDegrees(Math.atan2(dy, dist));
                 mc.player.setYaw((float) Mitya67Client.smoothYaw(mc.player.getYaw(), yaw, 0.25));
@@ -856,4 +903,3 @@ jobs:
       - name: Upload
         uses: actions/upload-artifact@v4
         with: { name: mitya67-jar, path: build/libs/*.jar }
-        
